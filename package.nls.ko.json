@@ -15,5 +15,7 @@
   "config.maxDurationMs": "파일 하나를 재생하는 최대 시간(ms). 수정량이 많으면 속도를 올려 이 안에 끝냅니다.",
   "config.openBeside": "수정된 파일이 화면에 없으면 옆 창에 엽니다. 끄면 현재 창에 엽니다. 어느 쪽이든 키보드 포커스는 옮기지 않습니다.",
   "config.moveCursor": "재생 중 재생 탭의 실제 커서를 타이핑 위치로 옮깁니다. Power Mode처럼 커서 위치에 효과를 그리는 확장이 재생에 반응합니다. 현재 줄·같은 단어 강조가 따라 움직이는 게 거슬리면 끄세요. 실제 파일의 커서는 건드리지 않습니다.",
+  "config.skipSourceControl": "소스 컨트롤 작업(checkout, pull, update, sync, merge, reset 등)으로 바뀐 파일은 재생하지 않습니다. Git·SVN·Mercurial·Plastic SCM은 같은 시점에 메타데이터가 바뀌었는지로, Perforce는 바뀐 파일이 읽기 전용인지로 판단합니다(sync로 받은 파일은 읽기 전용, 워크스페이스에 \"allwrite\"를 쓰면 감지 못 함). 변경 취소(revert, restore)는 감지하지 못합니다. 이 설정이나 \"skipBulkChanges\"를 켜면 재생이 약 2초 늦게 시작됩니다.",
+  "config.skipBulkChanges": "2초 안에 서로 다른 파일이 이 개수 이상 바뀌면(업데이트, 포매터, 코드 생성기 등) 모두 재생하지 않습니다. 0이면 끕니다. 켜면 재생이 약 2초 늦게 시작됩니다.",
   "config.debounceMs": "같은 파일의 변경 알림을 이 시간(ms) 동안 모아서 한 번에 처리합니다."
 }

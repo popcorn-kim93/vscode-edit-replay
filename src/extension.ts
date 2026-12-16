@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import { promises as fs } from 'fs';
+import * as path from 'path';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
 import { buildFrames, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText } from './text';
+import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 
 const SECTION = 'editReplay';
 const REPLAY_SCHEME = 'edit-replay';
@@ -14,6 +16,7 @@ const FRAME_WAIT_MS = 500;
 const HOLD_MS = 1200;
 const FADE_STEP_MS = 200;
 const FADE_ALPHAS = [0.2, 0.13, 0.07, 0.03];
+const FILTER_WINDOW_MS = 2000;
 
 interface Settings {
   include: string;
@@ -27,6 +30,8 @@ interface Settings {
   maxDurationMs: number;
   openBeside: boolean;
   moveCursor: boolean;
+  skipSourceControl: boolean;
+  skipBulkChanges: number;
   debounceMs: number;
 }
 
@@ -35,6 +40,7 @@ interface Pending {
   key: string;
   oldText: string;
   newText: string;
+  at: number;
 }
 
 interface Token {
@@ -62,6 +68,8 @@ function readSettings(): Settings {
     maxDurationMs: Math.max(500, c.get<number>('maxDurationMs', 8000)),
     openBeside: c.get<boolean>('openBeside', true),
     moveCursor: c.get<boolean>('moveCursor', true),
+    skipSourceControl: c.get<boolean>('skipSourceControl', false),
+    skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),
     debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
   };
 }
@@ -78,6 +86,13 @@ function scopeChanged(a: Settings, b: Settings): boolean {
 
 function cacheKey(uri: vscode.Uri): string {
   return uri.fsPath.toLowerCase();
+}
+
+function isDirectory(p: string): Promise<boolean> {
+  return fs.stat(p).then(
+    (st) => st.isDirectory(),
+    () => false,
+  );
 }
 
 function sleep(ms: number): Promise<void> {
@@ -155,6 +170,8 @@ class Replayer implements vscode.Disposable {
   private readonly created = new Set<string>();
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly selfSaves = new Map<string, number>();
+  private readonly lastEventAt = new Map<string, number>();
+  private readonly changes = new ChangeLog();
   private queue: Pending[] = [];
   private watchers: vscode.Disposable[] = [];
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -288,7 +305,12 @@ class Replayer implements vscode.Disposable {
       w.onDidCreate((u) => this.onFsEvent(u, true));
       w.onDidDelete((u) => this.cache.delete(cacheKey(u)));
       this.watchers.push(w);
+      for (const marker of SOURCE_CONTROL_MARKERS) {
+        for (const pattern of marker.patterns) this.watchSourceControl(new vscode.RelativePattern(folder, `**/${marker.dir}/${pattern}`));
+      }
     }
+    for (const folder of folders) await this.watchParentSourceControl(folder, gen);
+    if (gen !== this.generation) return;
 
     this.preloading = true;
     this.updateStatus();
@@ -346,6 +368,43 @@ class Replayer implements vscode.Disposable {
     });
   }
 
+  private async watchParentSourceControl(folder: vscode.WorkspaceFolder, gen: number): Promise<void> {
+    if (folder.uri.scheme !== 'file') return;
+    let dir = path.dirname(folder.uri.fsPath);
+    const found = new Set<string>();
+    while (found.size < SOURCE_CONTROL_MARKERS.length) {
+      const patterns: vscode.RelativePattern[] = [];
+      for (const marker of SOURCE_CONTROL_MARKERS) {
+        if (found.has(marker.dir)) continue;
+        const markerDir = path.join(dir, marker.dir);
+        if (!(await isDirectory(markerDir))) continue;
+        found.add(marker.dir);
+        for (const pattern of marker.patterns) patterns.push(new vscode.RelativePattern(vscode.Uri.file(markerDir), pattern));
+      }
+      if (gen !== this.generation) return;
+      for (const pattern of patterns) this.watchSourceControl(pattern);
+      const parent = path.dirname(dir);
+      if (parent === dir) break;
+      dir = parent;
+    }
+  }
+
+  private watchSourceControl(pattern: vscode.RelativePattern): void {
+    const w = vscode.workspace.createFileSystemWatcher(pattern);
+    w.onDidChange(() => this.onSourceControlEvent());
+    w.onDidCreate(() => this.onSourceControlEvent());
+    w.onDidDelete(() => this.onSourceControlEvent());
+    this.watchers.push(w);
+  }
+
+  private async isReadOnly(uri: vscode.Uri): Promise<boolean> {
+    try {
+      return isReadOnlyMode((await fs.stat(uri.fsPath)).mode);
+    } catch {
+      return false;
+    }
+  }
+
   private async readText(uri: vscode.Uri): Promise<string | undefined> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
@@ -371,9 +430,48 @@ class Replayer implements vscode.Disposable {
     }
   }
 
+  private filterOptions(): FilterOptions {
+    return {
+      windowMs: FILTER_WINDOW_MS,
+      skipSourceControl: this.settings.skipSourceControl,
+      bulkThreshold: this.settings.skipBulkChanges,
+    };
+  }
+
+  private filtersOn(): boolean {
+    return this.settings.skipSourceControl || this.settings.skipBulkChanges > 0;
+  }
+
+  private dropFiltered(item: Pending): boolean {
+    const reason = this.changes.skipReason(item.at, this.filterOptions());
+    if (!reason) return false;
+    this.log.info(
+      reason === 'sourceControl'
+        ? vscode.l10n.t('Skipped, changed by source control: {0}', item.uri.fsPath)
+        : vscode.l10n.t('Skipped, part of a bulk change: {0}', item.uri.fsPath),
+    );
+    return true;
+  }
+
+  private applyFilters(): void {
+    if (!this.filtersOn() || this.queue.length === 0) return;
+    const before = this.queue.length;
+    this.queue = this.queue.filter((item) => !this.dropFiltered(item));
+    if (this.queue.length !== before) this.updateStatus();
+  }
+
+  private onSourceControlEvent(): void {
+    this.changes.recordSourceControl(Date.now());
+    this.applyFilters();
+  }
+
   private onFsEvent(uri: vscode.Uri, created: boolean): void {
     if (uri.scheme !== 'file' || this.isExcluded(uri)) return;
     const key = cacheKey(uri);
+    const now = Date.now();
+    this.lastEventAt.set(key, now);
+    this.changes.recordFile(key, now);
+    this.applyFilters();
     if (created) this.created.add(key);
     clearTimeout(this.debounceTimers.get(key));
     this.debounceTimers.set(
@@ -387,6 +485,8 @@ class Replayer implements vscode.Disposable {
 
   private async onSettled(uri: vscode.Uri, key: string): Promise<void> {
     const wasCreated = this.created.delete(key);
+    const at = this.lastEventAt.get(key) ?? Date.now();
+    this.lastEventAt.delete(key);
     const newText = await this.readText(uri);
     if (newText === undefined) return;
 
@@ -396,12 +496,19 @@ class Replayer implements vscode.Disposable {
     const savedAt = this.selfSaves.get(key);
     if (savedAt !== undefined && Date.now() - savedAt < SELF_SAVE_WINDOW_MS) return;
     if (!this.enabled || oldText === undefined || oldText === newText) return;
+    if (this.settings.skipSourceControl && (await this.isReadOnly(uri))) {
+      this.log.info(vscode.l10n.t('Skipped, the file is read-only, as after a Perforce sync: {0}', uri.fsPath));
+      return;
+    }
 
     const existing = this.queue.find((p) => p.key === key);
     if (existing) {
       existing.newText = newText;
+      existing.at = at;
     } else {
-      this.queue.push({ uri, key, oldText, newText });
+      const item: Pending = { uri, key, oldText, newText, at };
+      if (this.filtersOn() && this.dropFiltered(item)) return;
+      this.queue.push(item);
       if (this.queue.length > MAX_QUEUE) {
         const dropped = this.queue.shift()!;
         this.log.info(vscode.l10n.t('Queue full, dropped: {0}', dropped.uri.fsPath));
@@ -418,7 +525,15 @@ class Replayer implements vscode.Disposable {
       this.updateStatus();
       return;
     }
-    const wait = this.force ? 0 : this.lastActivity + this.settings.idleMs - Date.now();
+    this.applyFilters();
+    if (this.queue.length === 0) {
+      this.updateStatus();
+      return;
+    }
+    const now = Date.now();
+    const idleWait = this.force ? 0 : this.lastActivity + this.settings.idleMs - now;
+    const holdWait = this.filtersOn() ? this.queue[0].at + FILTER_WINDOW_MS - now : 0;
+    const wait = Math.max(idleWait, holdWait);
     if (wait > 0) {
       this.pumpTimer = setTimeout(() => this.pump(), wait + 50);
       this.updateStatus();

@@ -29,6 +29,7 @@ code --install-extension vscode-edit-replay-<version>.vsix
 | `src/frames.ts` | Builds the animation frames for one edit |
 | `src/diffSegments.ts` | Turns a before/after pair into insert and delete segments |
 | `src/text.ts` | Decoding of file contents |
+| `src/filters.ts` | Source control and bulk change filters |
 | `l10n/`, `package.nls*.json` | Translations (English is the default, Korean is included) |
 | `test/` | Unit tests |
 

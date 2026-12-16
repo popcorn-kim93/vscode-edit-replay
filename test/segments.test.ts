@@ -2,6 +2,7 @@ import { strict as assert } from 'assert';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
 import { buildFrames, type Frame, type Pace } from '../src/frames';
 import { decodeKnown } from '../src/text';
+import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
 
 function rebuildOld(newText: string, segs: Segment[]): string {
   let out = '';
@@ -172,3 +173,40 @@ for (const [input, expected] of [['\n', ''], ['\n\n', '\n'], ['a\nb\n', 'a\n'], 
   assert.equal(dropLastLine(input), expected, `dropLastLine(${JSON.stringify(input)})`);
 }
 console.log('ok  마지막 줄 지우기 경계값 (줄바꿈 한 글자 포함)');
+
+{
+  const opts = { windowMs: 2000, skipSourceControl: true, bulkThreshold: 10 };
+  const log = new ChangeLog();
+  log.recordFile('a', 1000);
+  assert.equal(log.skipReason(1000, opts), undefined);
+  log.recordSourceControl(2500);
+  assert.equal(log.skipReason(1000, opts), 'sourceControl');
+  assert.equal(log.skipReason(1000, { ...opts, skipSourceControl: false }), undefined);
+  assert.equal(log.skipReason(5000, opts), undefined);
+
+  const bulk = new ChangeLog();
+  for (let i = 0; i < 12; i++) bulk.recordFile(`f${i}`, 10000 + i * 100);
+  assert.equal(bulk.skipReason(10000, opts), 'bulk');
+  assert.equal(bulk.skipReason(10000, { ...opts, bulkThreshold: 0 }), undefined);
+  assert.equal(bulk.skipReason(20000, opts), undefined);
+
+  const same = new ChangeLog();
+  for (let i = 0; i < 30; i++) same.recordFile('one', 10000 + i * 10);
+  assert.equal(same.skipReason(10000, opts), undefined);
+
+  const agent = new ChangeLog();
+  for (let i = 0; i < 12; i++) agent.recordFile(`f${i}`, 10000 + i * 3000);
+  assert.equal(agent.skipReason(10000 + 6 * 3000, opts), undefined);
+
+  const pruned = new ChangeLog(60000);
+  pruned.recordSourceControl(0);
+  pruned.recordFile('x', 100000);
+  assert.equal(pruned.sourceControlBetween(-1000, 1000), false);
+  console.log('ok  소스 컨트롤·일괄 변경 필터');
+}
+
+assert.equal(isReadOnlyMode(0o100444), true);
+assert.equal(isReadOnlyMode(0o100644), false);
+assert.equal(isReadOnlyMode(0o100666), false);
+assert.deepEqual(SOURCE_CONTROL_MARKERS.map((m) => m.dir), ['.git', '.svn', '.hg', '.plastic']);
+console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이터 목록');

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+
+- New `skipSourceControl` setting: skips changes made by source control operations. Git, SVN, Mercurial and Plastic SCM are detected from their metadata, Perforce from read-only files after a sync.
+- New `skipBulkChanges` setting: skips every change when many files change within 2 seconds, for example updates, formatters or code generators.
+- Both are off by default.
+
 ## 0.4.0
 
 - First public release, as **Edit Replay - Typing Animation** (`GamnaBit.vscode-edit-replay`). Settings and commands now use the `editReplay` prefix.

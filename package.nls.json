@@ -15,5 +15,7 @@
   "config.maxDurationMs": "Longest replay of one file in milliseconds. Large edits are sped up to fit.",
   "config.openBeside": "Open a file that is not on screen in the editor group beside the active one. When off, it opens in the active group. The keyboard focus never moves.",
   "config.moveCursor": "Move the real cursor of the replay tab along with the typing, so extensions that draw at the cursor (such as Power Mode) react to the replay. Turn off if the moving line and word highlights bother you. The cursor of the real file is never moved.",
+  "config.skipSourceControl": "Skip changes made by source control operations such as checkout, pull, update, sync, merge or reset. Git, SVN, Mercurial and Plastic SCM are detected from their metadata changing at the same time. Perforce is detected from the changed file being read-only, as files are after a sync, unless the workspace uses \"allwrite\". Discarding changes (revert, restore) is not detected. Replays start about 2 seconds later while this or \"skipBulkChanges\" is on.",
+  "config.skipBulkChanges": "Skip every change when this many different files or more change within 2 seconds, for example updates, formatters or code generators. 0 turns this off. Replays start about 2 seconds later while this is on.",
   "config.debounceMs": "Change notifications for the same file within this many milliseconds are handled together."
 }
