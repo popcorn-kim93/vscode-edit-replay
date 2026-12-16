@@ -1,0 +1,206 @@
+{
+  "name": "vscode-edit-replay",
+  "displayName": "Edit Replay",
+  "description": "%description%",
+  "version": "0.4.0",
+  "publisher": "GamnaBit",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/popcorn-kim93/vscode-edit-replay.git"
+  },
+  "bugs": {
+    "url": "https://github.com/popcorn-kim93/vscode-edit-replay/issues"
+  },
+  "homepage": "https://github.com/popcorn-kim93/vscode-edit-replay#readme",
+  "icon": "images/icon.png",
+  "galleryBanner": {
+    "color": "#1b1f27",
+    "theme": "dark"
+  },
+  "pricing": "Free",
+  "engines": {
+    "vscode": "^1.100.0"
+  },
+  "categories": [
+    "Visualization",
+    "AI",
+    "Other"
+  ],
+  "keywords": [
+    "replay",
+    "typing",
+    "animation",
+    "diff",
+    "file watcher",
+    "external changes",
+    "ai",
+    "agent",
+    "claude code",
+    "codex",
+    "gemini cli",
+    "aider"
+  ],
+  "l10n": "./l10n",
+  "extensionKind": [
+    "workspace"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "main": "./dist/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "editReplay.toggle",
+        "title": "%command.toggle%",
+        "category": "Edit Replay"
+      },
+      {
+        "command": "editReplay.playNow",
+        "title": "%command.playNow%",
+        "category": "Edit Replay"
+      },
+      {
+        "command": "editReplay.skip",
+        "title": "%command.skip%",
+        "category": "Edit Replay"
+      },
+      {
+        "command": "editReplay.rebuildCache",
+        "title": "%command.rebuildCache%",
+        "category": "Edit Replay"
+      }
+    ],
+    "keybindings": [
+      {
+        "command": "editReplay.toggle",
+        "key": "ctrl+alt+r"
+      }
+    ],
+    "configuration": {
+      "title": "Edit Replay",
+      "properties": {
+        "editReplay.include": {
+          "type": "string",
+          "default": "**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,inl,ipp,cs,fs,vb,java,kt,kts,scala,groovy,gradle,go,rs,swift,m,mm,dart,py,pyi,rb,php,pl,lua,r,jl,ex,exs,erl,hs,ml,clj,zig,nim,js,jsx,mjs,cjs,ts,tsx,mts,cts,vue,svelte,astro,html,htm,css,scss,sass,less,json,jsonc,yaml,yml,toml,ini,cfg,conf,properties,xml,md,mdx,txt,rst,sh,bash,zsh,fish,ps1,psm1,bat,cmd,sql,graphql,gql,proto,tf,hcl,cmake,mk,hlsl,glsl,usf,ush,shader,cginc,uproject,uplugin}",
+          "description": "%config.include%"
+        },
+        "editReplay.excludeFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            ".git",
+            ".svn",
+            ".hg",
+            "node_modules",
+            "bower_components",
+            "dist",
+            "out",
+            "build",
+            "target",
+            "bin",
+            "obj",
+            "coverage",
+            ".next",
+            ".nuxt",
+            ".svelte-kit",
+            ".venv",
+            "venv",
+            "__pycache__",
+            ".gradle",
+            ".idea",
+            ".vs",
+            ".cache"
+          ],
+          "description": "%config.excludeFolders%"
+        },
+        "editReplay.ignoreWorkspaceFolders": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "%config.ignoreWorkspaceFolders%"
+        },
+        "editReplay.maxFiles": {
+          "type": "number",
+          "default": 20000,
+          "description": "%config.maxFiles%",
+          "minimum": 1
+        },
+        "editReplay.maxFileSizeKB": {
+          "type": "number",
+          "default": 1024,
+          "description": "%config.maxFileSizeKB%",
+          "minimum": 1
+        },
+        "editReplay.idleMs": {
+          "type": "number",
+          "default": 3000,
+          "description": "%config.idleMs%",
+          "minimum": 0
+        },
+        "editReplay.charsPerSecond": {
+          "type": "number",
+          "default": 50,
+          "description": "%config.charsPerSecond%",
+          "minimum": 1
+        },
+        "editReplay.deleteLinesPerSecond": {
+          "type": "number",
+          "default": 6,
+          "description": "%config.deleteLinesPerSecond%",
+          "minimum": 1
+        },
+        "editReplay.maxDurationMs": {
+          "type": "number",
+          "default": 8000,
+          "description": "%config.maxDurationMs%",
+          "minimum": 500
+        },
+        "editReplay.openBeside": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.openBeside%"
+        },
+        "editReplay.moveCursor": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.moveCursor%"
+        },
+        "editReplay.debounceMs": {
+          "type": "number",
+          "default": 250,
+          "description": "%config.debounceMs%",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "scripts": {
+    "vscode:prepublish": "npm run typecheck && npm run build",
+    "typecheck": "tsc --noEmit",
+    "build": "esbuild src/extension.ts --bundle --platform=node --format=cjs --external:vscode --target=node18 --outfile=dist/extension.js",
+    "test": "esbuild test/segments.test.ts --bundle --platform=node --format=cjs --outfile=out-test/segments.test.js --log-level=warning && node out-test/segments.test.js",
+    "package": "vsce package --no-dependencies"
+  },
+  "dependencies": {
+    "diff": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.19.43",
+    "@types/vscode": "~1.100.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "typescript": "^7.0.2"
+  }
+}

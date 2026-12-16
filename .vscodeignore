@@ -1,0 +1,13 @@
+src/**
+test/**
+out-test/**
+node_modules/**
+.github/**
+.vscode/**
+.gitignore
+.gitattributes
+CONTRIBUTING.md
+tsconfig.json
+package-lock.json
+**/*.map
+*.vsix

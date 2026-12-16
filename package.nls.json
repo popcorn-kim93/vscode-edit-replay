@@ -1,0 +1,19 @@
+{
+  "description": "Replays every change written to your files from outside the editor as a typing animation: code from AI agents (Claude Code, Codex CLI, Gemini CLI, Aider and others), scripts and tools.",
+  "command.toggle": "Turn On/Off",
+  "command.playNow": "Play Queued Edits Now",
+  "command.skip": "Stop Replay and Clear Queue",
+  "command.rebuildCache": "Rebuild File Snapshot",
+  "config.include": "Glob pattern, relative to each workspace folder, of the files to watch.",
+  "config.excludeFolders": "Files under folders with these names are not watched (matched against every folder in the path, case-insensitive).",
+  "config.ignoreWorkspaceFolders": "Names of workspace folders (as shown at the top level of the Explorer) to leave unwatched, for example a large SDK or engine folder in a multi-root workspace. Empty: all folders are watched.",
+  "config.maxFiles": "Maximum number of files read into the startup snapshot. Files beyond the limit are replayed from their second change.",
+  "config.maxFileSizeKB": "Files larger than this are not watched.",
+  "config.idleMs": "Edits are replayed only after this many milliseconds without keyboard input. Edits that arrive earlier wait in a queue.",
+  "config.charsPerSecond": "Typing speed in characters per second, not counting whitespace. Erasing inside a line runs at twice this speed.",
+  "config.deleteLinesPerSecond": "Lines erased per second when several lines are deleted.",
+  "config.maxDurationMs": "Longest replay of one file in milliseconds. Large edits are sped up to fit.",
+  "config.openBeside": "Open a file that is not on screen in the editor group beside the active one. When off, it opens in the active group. The keyboard focus never moves.",
+  "config.moveCursor": "Move the real cursor of the replay tab along with the typing, so extensions that draw at the cursor (such as Power Mode) react to the replay. Turn off if the moving line and word highlights bother you. The cursor of the real file is never moved.",
+  "config.debounceMs": "Change notifications for the same file within this many milliseconds are handled together."
+}

@@ -1,0 +1,627 @@
+import * as vscode from 'vscode';
+import { promises as fs } from 'fs';
+import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
+import { buildFrames, type Frame, type Pace } from './frames';
+import { decodeKnown, finishText } from './text';
+
+const SECTION = 'editReplay';
+const REPLAY_SCHEME = 'edit-replay';
+const ENABLED_KEY = 'enabled';
+const SELF_SAVE_WINDOW_MS = 3000;
+const MAX_QUEUE = 20;
+const PRELOAD_CONCURRENCY = 32;
+const FRAME_WAIT_MS = 500;
+const HOLD_MS = 1200;
+const FADE_STEP_MS = 200;
+const FADE_ALPHAS = [0.2, 0.13, 0.07, 0.03];
+
+interface Settings {
+  include: string;
+  excludeFolders: string[];
+  ignoreWorkspaceFolders: string[];
+  maxFiles: number;
+  maxFileSizeKB: number;
+  idleMs: number;
+  charsPerSecond: number;
+  deleteLinesPerSecond: number;
+  maxDurationMs: number;
+  openBeside: boolean;
+  moveCursor: boolean;
+  debounceMs: number;
+}
+
+interface Pending {
+  uri: vscode.Uri;
+  key: string;
+  oldText: string;
+  newText: string;
+}
+
+interface Token {
+  cancelled: boolean;
+}
+
+interface Decorations {
+  typed: vscode.TextEditorDecorationType;
+  doomed: vscode.TextEditorDecorationType;
+  caret: vscode.TextEditorDecorationType;
+  fades: vscode.TextEditorDecorationType[];
+}
+
+function readSettings(): Settings {
+  const c = vscode.workspace.getConfiguration(SECTION);
+  return {
+    include: c.get<string>('include') || '**/*',
+    excludeFolders: c.get<string[]>('excludeFolders', []),
+    ignoreWorkspaceFolders: c.get<string[]>('ignoreWorkspaceFolders', []),
+    maxFiles: Math.max(1, c.get<number>('maxFiles', 20000)),
+    maxFileSizeKB: c.get<number>('maxFileSizeKB', 1024),
+    idleMs: c.get<number>('idleMs', 3000),
+    charsPerSecond: Math.max(1, c.get<number>('charsPerSecond', 50)),
+    deleteLinesPerSecond: Math.max(1, c.get<number>('deleteLinesPerSecond', 6)),
+    maxDurationMs: Math.max(500, c.get<number>('maxDurationMs', 8000)),
+    openBeside: c.get<boolean>('openBeside', true),
+    moveCursor: c.get<boolean>('moveCursor', true),
+    debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
+  };
+}
+
+function scopeChanged(a: Settings, b: Settings): boolean {
+  return (
+    a.include !== b.include ||
+    a.maxFileSizeKB !== b.maxFileSizeKB ||
+    a.maxFiles !== b.maxFiles ||
+    a.excludeFolders.join('|') !== b.excludeFolders.join('|') ||
+    a.ignoreWorkspaceFolders.join('|') !== b.ignoreWorkspaceFolders.join('|')
+  );
+}
+
+function cacheKey(uri: vscode.Uri): string {
+  return uri.fsPath.toLowerCase();
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T) => Promise<void>): Promise<void> {
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) await fn(items[next++]);
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+}
+
+function waitForText(doc: vscode.TextDocument, text: string, timeoutMs: number): Promise<boolean> {
+  if (normalizeEol(doc.getText()) === text) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    const sub = vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document !== doc || normalizeEol(doc.getText()) !== text) return;
+      clearTimeout(timer);
+      sub.dispose();
+      resolve(true);
+    });
+    const timer = setTimeout(() => {
+      sub.dispose();
+      resolve(false);
+    }, timeoutMs);
+  });
+}
+
+function createDecorations(): Decorations {
+  const make = (o: vscode.DecorationRenderOptions) => vscode.window.createTextEditorDecorationType(o);
+  return {
+    typed: make({ backgroundColor: 'rgba(80, 200, 120, 0.28)' }),
+    doomed: make({
+      backgroundColor: 'rgba(255, 80, 80, 0.25)',
+      textDecoration: 'line-through',
+    }),
+    caret: make({
+      borderColor: new vscode.ThemeColor('editorCursor.foreground'),
+      borderStyle: 'solid',
+      borderWidth: '0 2px 0 0',
+    }),
+    fades: FADE_ALPHAS.map((a) => make({ backgroundColor: `rgba(80, 200, 120, ${a})` })),
+  };
+}
+
+class ReplayContent implements vscode.TextDocumentContentProvider {
+  private readonly texts = new Map<string, string>();
+  private readonly emitter = new vscode.EventEmitter<vscode.Uri>();
+  readonly onDidChange = this.emitter.event;
+
+  provideTextDocumentContent(uri: vscode.Uri): string {
+    return this.texts.get(uri.toString()) ?? '';
+  }
+
+  set(uri: vscode.Uri, text: string): void {
+    this.texts.set(uri.toString(), text);
+    this.emitter.fire(uri);
+  }
+
+  forget(uri: vscode.Uri): void {
+    this.texts.delete(uri.toString());
+  }
+
+  dispose(): void {
+    this.emitter.dispose();
+  }
+}
+
+class Replayer implements vscode.Disposable {
+  private settings = readSettings();
+  private enabled: boolean;
+  private readonly cache = new Map<string, string>();
+  private readonly created = new Set<string>();
+  private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
+  private readonly selfSaves = new Map<string, number>();
+  private queue: Pending[] = [];
+  private watchers: vscode.Disposable[] = [];
+  private readonly subscriptions: vscode.Disposable[] = [];
+  private readonly content = new ReplayContent();
+  private readonly deco = createDecorations();
+  private readonly mainItem = vscode.window.createStatusBarItem(`${SECTION}.main`, vscode.StatusBarAlignment.Right, 100);
+  private readonly queueItem = vscode.window.createStatusBarItem(`${SECTION}.queue`, vscode.StatusBarAlignment.Right, 99);
+  private readonly log = vscode.window.createOutputChannel('Edit Replay', { log: true });
+  private current?: Token;
+  private playing = false;
+  private force = false;
+  private lastActivity = 0;
+  private pumpTimer?: NodeJS.Timeout;
+  private preloading = false;
+  private generation = 0;
+  private replaySeq = 0;
+  private limitWarned = false;
+
+  constructor(private readonly context: vscode.ExtensionContext) {
+    this.enabled = context.globalState.get<boolean>(ENABLED_KEY, true);
+    this.mainItem.command = `${SECTION}.toggle`;
+    this.mainItem.name = 'Edit Replay';
+    this.queueItem.name = vscode.l10n.t('Edit Replay queue');
+
+    this.subscriptions.push(
+      vscode.workspace.registerTextDocumentContentProvider(REPLAY_SCHEME, this.content),
+      vscode.commands.registerCommand(`${SECTION}.toggle`, () => this.toggle()),
+      vscode.commands.registerCommand(`${SECTION}.playNow`, () => this.playNow()),
+      vscode.commands.registerCommand(`${SECTION}.skip`, () => this.skip()),
+      vscode.commands.registerCommand(`${SECTION}.rebuildCache`, () => this.rebuild()),
+      vscode.workspace.onWillSaveTextDocument((e) => this.selfSaves.set(cacheKey(e.document.uri), Date.now())),
+      vscode.workspace.onDidSaveTextDocument((d) => this.selfSaves.set(cacheKey(d.uri), Date.now())),
+      vscode.workspace.onDidChangeTextDocument((e) => {
+        const scheme = e.document.uri.scheme;
+        if (scheme !== 'file' && scheme !== 'untitled') return;
+        if (e.contentChanges.length > 0 && e.document.isDirty) this.markActivity();
+      }),
+      vscode.window.onDidChangeTextEditorSelection((e) => {
+        if (e.kind === vscode.TextEditorSelectionChangeKind.Keyboard) this.markActivity();
+      }),
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (!e.affectsConfiguration(SECTION)) return;
+        const prev = this.settings;
+        this.settings = readSettings();
+        if (scopeChanged(prev, this.settings)) void this.rebuild();
+      }),
+      vscode.workspace.onDidChangeWorkspaceFolders(() => void this.rebuild()),
+    );
+
+    this.updateStatus();
+    void this.rebuild();
+  }
+
+  dispose(): void {
+    this.generation++;
+    this.cancelCurrent();
+    clearTimeout(this.pumpTimer);
+    for (const t of this.debounceTimers.values()) clearTimeout(t);
+    this.disposeWatchers();
+    for (const d of this.subscriptions) d.dispose();
+    for (const d of [this.deco.typed, this.deco.doomed, this.deco.caret, ...this.deco.fades]) d.dispose();
+    this.content.dispose();
+    this.mainItem.dispose();
+    this.queueItem.dispose();
+    this.log.dispose();
+  }
+
+  private async toggle(): Promise<void> {
+    this.enabled = !this.enabled;
+    await this.context.globalState.update(ENABLED_KEY, this.enabled);
+    if (!this.enabled) this.skip();
+    this.updateStatus();
+    vscode.window.setStatusBarMessage(this.enabled ? vscode.l10n.t('Edit Replay: on') : vscode.l10n.t('Edit Replay: off'), 2000);
+    this.log.info(this.enabled ? vscode.l10n.t('Turned on') : vscode.l10n.t('Turned off'));
+  }
+
+  private playNow(): void {
+    this.force = true;
+    this.pump();
+  }
+
+  private skip(): void {
+    this.queue = [];
+    this.force = false;
+    this.cancelCurrent();
+    this.updateStatus();
+  }
+
+  private cancelCurrent(): void {
+    if (this.current) this.current.cancelled = true;
+  }
+
+  private markActivity(): void {
+    this.lastActivity = Date.now();
+    this.force = false;
+    if (this.playing) this.cancelCurrent();
+    if (this.queue.length > 0) this.pump();
+  }
+
+  private targetFolders(): readonly vscode.WorkspaceFolder[] {
+    const all = vscode.workspace.workspaceFolders ?? [];
+    const ignored = new Set(this.settings.ignoreWorkspaceFolders.map((n) => n.toLowerCase()));
+    return all.filter((f) => !ignored.has(f.name.toLowerCase()));
+  }
+
+  private excludeGlob(): string | undefined {
+    const names = this.settings.excludeFolders;
+    if (names.length === 0) return undefined;
+    return names.length === 1 ? `**/${names[0]}/**` : `**/{${names.join(',')}}/**`;
+  }
+
+  private isExcluded(uri: vscode.Uri): boolean {
+    const names = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
+    return uri.fsPath.split(/[\\/]/).some((seg) => names.has(seg.toLowerCase()));
+  }
+
+  private disposeWatchers(): void {
+    for (const w of this.watchers) w.dispose();
+    this.watchers = [];
+  }
+
+  private async rebuild(): Promise<void> {
+    const gen = ++this.generation;
+    this.disposeWatchers();
+    this.cache.clear();
+    const folders = this.targetFolders();
+
+    for (const folder of folders) {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, this.settings.include));
+      w.onDidChange((u) => this.onFsEvent(u, false));
+      w.onDidCreate((u) => this.onFsEvent(u, true));
+      w.onDidDelete((u) => this.cache.delete(cacheKey(u)));
+      this.watchers.push(w);
+    }
+
+    this.preloading = true;
+    this.updateStatus();
+    const started = Date.now();
+    let count = 0;
+    let found = 0;
+    let limited = false;
+    try {
+      for (const folder of folders) {
+        const remaining = this.settings.maxFiles - found;
+        if (remaining <= 0) {
+          limited = true;
+          break;
+        }
+        const uris = await vscode.workspace.findFiles(
+          new vscode.RelativePattern(folder, this.settings.include),
+          this.excludeGlob(),
+          remaining,
+        );
+        found += uris.length;
+        if (uris.length >= remaining) limited = true;
+        await forEachLimit(uris, PRELOAD_CONCURRENCY, async (uri) => {
+          if (gen !== this.generation || this.isExcluded(uri)) return;
+          const key = cacheKey(uri);
+          if (this.cache.has(key)) return;
+          const text = await this.readText(uri);
+          if (text !== undefined && gen === this.generation && !this.cache.has(key)) {
+            this.cache.set(key, text);
+            count++;
+          }
+        });
+      }
+    } catch (err) {
+      this.log.error(vscode.l10n.t('Snapshot failed: {0}', String(err)));
+    }
+    if (gen !== this.generation) return;
+    this.preloading = false;
+    this.updateStatus();
+    const names = folders.map((f) => f.name).join(', ') || vscode.l10n.t('(none)');
+    this.log.info(vscode.l10n.t('Watching: {0} / snapshot of {1} files / {2} ms', names, count, Date.now() - started));
+    if (limited) this.warnLimit();
+  }
+
+  private warnLimit(): void {
+    const message = vscode.l10n.t(
+      'Edit Replay: only the first {0} files were snapshotted. Edits to other files replay from their second change. Exclude large folders or raise "maxFiles".',
+      this.settings.maxFiles,
+    );
+    this.log.warn(message);
+    if (this.limitWarned) return;
+    this.limitWarned = true;
+    const open = vscode.l10n.t('Open Settings');
+    void vscode.window.showWarningMessage(message, open).then((choice) => {
+      if (choice === open) void vscode.commands.executeCommand('workbench.action.openSettings', SECTION);
+    });
+  }
+
+  private async readText(uri: vscode.Uri): Promise<string | undefined> {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const st = await fs.stat(uri.fsPath);
+        if (!st.isFile() || st.size > this.settings.maxFileSizeKB * 1024) return undefined;
+        return await this.decode(uri, await fs.readFile(uri.fsPath));
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code;
+        if (code === 'ENOENT') return undefined;
+        await sleep(80);
+      }
+    }
+    return undefined;
+  }
+
+  private async decode(uri: vscode.Uri, bytes: Uint8Array): Promise<string | undefined> {
+    const known = decodeKnown(bytes);
+    if (known !== null) return known;
+    try {
+      return finishText(await vscode.workspace.decode(bytes, { uri }));
+    } catch {
+      return undefined;
+    }
+  }
+
+  private onFsEvent(uri: vscode.Uri, created: boolean): void {
+    if (uri.scheme !== 'file' || this.isExcluded(uri)) return;
+    const key = cacheKey(uri);
+    if (created) this.created.add(key);
+    clearTimeout(this.debounceTimers.get(key));
+    this.debounceTimers.set(
+      key,
+      setTimeout(() => {
+        this.debounceTimers.delete(key);
+        void this.onSettled(uri, key);
+      }, this.settings.debounceMs),
+    );
+  }
+
+  private async onSettled(uri: vscode.Uri, key: string): Promise<void> {
+    const wasCreated = this.created.delete(key);
+    const newText = await this.readText(uri);
+    if (newText === undefined) return;
+
+    const oldText = this.cache.has(key) ? this.cache.get(key)! : wasCreated ? '' : undefined;
+    this.cache.set(key, newText);
+
+    const savedAt = this.selfSaves.get(key);
+    if (savedAt !== undefined && Date.now() - savedAt < SELF_SAVE_WINDOW_MS) return;
+    if (!this.enabled || oldText === undefined || oldText === newText) return;
+
+    const existing = this.queue.find((p) => p.key === key);
+    if (existing) {
+      existing.newText = newText;
+    } else {
+      this.queue.push({ uri, key, oldText, newText });
+      if (this.queue.length > MAX_QUEUE) {
+        const dropped = this.queue.shift()!;
+        this.log.info(vscode.l10n.t('Queue full, dropped: {0}', dropped.uri.fsPath));
+      }
+    }
+    this.log.info(vscode.l10n.t('Change detected: {0}', uri.fsPath));
+    this.pump();
+  }
+
+  private pump(): void {
+    clearTimeout(this.pumpTimer);
+    this.pumpTimer = undefined;
+    if (this.playing || !this.enabled || this.queue.length === 0) {
+      this.updateStatus();
+      return;
+    }
+    const wait = this.force ? 0 : this.lastActivity + this.settings.idleMs - Date.now();
+    if (wait > 0) {
+      this.pumpTimer = setTimeout(() => this.pump(), wait + 50);
+      this.updateStatus();
+      return;
+    }
+
+    const item = this.queue.shift()!;
+    this.playing = true;
+    this.updateStatus();
+    this.play(item)
+      .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))
+      .finally(() => {
+        this.playing = false;
+        this.current = undefined;
+        if (this.queue.length === 0) this.force = false;
+        this.pump();
+      });
+  }
+
+  private pickColumn(realDoc: vscode.TextDocument): vscode.ViewColumn {
+    const visible = vscode.window.visibleTextEditors.find((e) => e.document === realDoc);
+    if (visible?.viewColumn) return visible.viewColumn;
+    if (this.settings.openBeside && vscode.window.activeTextEditor) {
+      const activeColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
+      const other = vscode.window.tabGroups.all.find((g) => g.viewColumn !== activeColumn);
+      return other ? other.viewColumn : vscode.ViewColumn.Beside;
+    }
+    return vscode.ViewColumn.Active;
+  }
+
+  private replayUriFor(real: vscode.Uri): vscode.Uri {
+    const slash = real.path.lastIndexOf('/');
+    const path = `${real.path.slice(0, slash + 1)}▶ ${real.path.slice(slash + 1)}`;
+    return vscode.Uri.from({ scheme: REPLAY_SCHEME, path, query: String(++this.replaySeq) });
+  }
+
+  private async closeTabsOf(uri: vscode.Uri): Promise<void> {
+    const target = uri.toString();
+    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === target);
+    if (tabs.length > 0) await vscode.window.tabGroups.close(tabs, true);
+  }
+
+  private pace(text: string): Pace {
+    return {
+      charsPerSecond: this.settings.charsPerSecond,
+      deleteLinesPerSecond: this.settings.deleteLinesPerSecond,
+      maxDurationMs: this.settings.maxDurationMs,
+      minFrameMs: 30 + Math.floor(text.length / 20000) * 10,
+    };
+  }
+
+  private async play(item: Pending): Promise<void> {
+    const token: Token = { cancelled: false };
+    this.current = token;
+
+    const realDoc = await vscode.workspace.openTextDocument(item.uri);
+    if (realDoc.isDirty) {
+      this.log.info(vscode.l10n.t('Skipped, the file has unsaved edits: {0}', item.uri.fsPath));
+      return;
+    }
+    if (!(await waitForText(realDoc, item.newText, 2000))) {
+      this.log.info(vscode.l10n.t('Skipped, the editor content differs from the disk: {0}', item.uri.fsPath));
+      return;
+    }
+    const segs = computeSegments(item.oldText, item.newText);
+    if (segs.length === 0 || token.cancelled) return;
+
+    const realChanged = vscode.workspace.onDidChangeTextDocument((e) => {
+      if (e.document === realDoc && e.contentChanges.length > 0) token.cancelled = true;
+    });
+    const replayUri = this.replayUriFor(item.uri);
+    let realEditor: vscode.TextEditor | undefined;
+    try {
+      this.content.set(replayUri, item.oldText);
+      let replayDoc = await vscode.workspace.openTextDocument(replayUri);
+      if (replayDoc.languageId !== realDoc.languageId) {
+        replayDoc = await vscode.languages.setTextDocumentLanguage(replayDoc, realDoc.languageId);
+      }
+      const column = this.pickColumn(realDoc);
+      const replayEditor = await vscode.window.showTextDocument(replayDoc, { viewColumn: column, preserveFocus: true, preview: false });
+
+      const last = await this.runFrames(replayEditor, replayUri, item, segs, token);
+      if (!last || token.cancelled) return;
+
+      const topLine = replayEditor.visibleRanges[0]?.start.line ?? 0;
+      realEditor = await vscode.window.showTextDocument(realDoc, {
+        viewColumn: replayEditor.viewColumn ?? column,
+        preserveFocus: true,
+        preview: true,
+      });
+      realEditor.revealRange(new vscode.Range(topLine, 0, topLine, 0), vscode.TextEditorRevealType.AtTop);
+      await this.closeTabsOf(replayUri);
+      await this.fadeHighlight(realEditor, item.newText, last.typed, token);
+    } finally {
+      realChanged.dispose();
+      await this.closeTabsOf(replayUri);
+      this.content.forget(replayUri);
+      if (realEditor) for (const d of [this.deco.typed, ...this.deco.fades]) realEditor.setDecorations(d, []);
+    }
+  }
+
+  private async runFrames(
+    editor: vscode.TextEditor,
+    replayUri: vscode.Uri,
+    item: Pending,
+    segs: Segment[],
+    token: Token,
+  ): Promise<Frame | undefined> {
+    const doc = editor.document;
+    const stopped = () => token.cancelled || doc.isClosed;
+    let shown = item.oldText;
+    let lastRevealLine = -1;
+    let last: Frame | undefined;
+
+    for (const frame of buildFrames(item.oldText, item.newText, segs, this.pace(item.newText))) {
+      if (stopped()) return undefined;
+      if (frame.text !== shown) {
+        this.content.set(replayUri, frame.text);
+        await waitForText(doc, frame.text, FRAME_WAIT_MS);
+        shown = frame.text;
+        if (stopped()) return undefined;
+      }
+
+      const index = new LineIndex(frame.text);
+      const pos = (offset: number) => {
+        const p = index.position(offset);
+        return new vscode.Position(p.line, p.character);
+      };
+      const range = ([a, b]: [number, number]) => new vscode.Range(pos(a), pos(b));
+
+      editor.setDecorations(this.deco.typed, frame.typed.map(range));
+      editor.setDecorations(this.deco.doomed, frame.doomed ? [range(frame.doomed)] : []);
+      const caret = frame.caret !== undefined ? pos(frame.caret) : undefined;
+      editor.setDecorations(this.deco.caret, caret && caret.character > 0 ? [new vscode.Range(caret.translate(0, -1), caret)] : []);
+
+      const focus = pos(frame.focus);
+      if (this.settings.moveCursor) {
+        const at = caret ?? focus;
+        const sel = editor.selection;
+        if (!sel.isEmpty || !sel.active.isEqual(at)) editor.selection = new vscode.Selection(at, at);
+      }
+      if (focus.line !== lastRevealLine) {
+        lastRevealLine = focus.line;
+        editor.revealRange(new vscode.Range(focus, focus), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      }
+
+      last = frame;
+      await sleep(frame.delayMs);
+    }
+    return last;
+  }
+
+  private async fadeHighlight(editor: vscode.TextEditor, text: string, typed: Array<[number, number]>, token: Token): Promise<void> {
+    if (typed.length === 0) return;
+    const index = new LineIndex(text);
+    const ranges = typed.map(([a, b]) => {
+      const s = index.position(a);
+      const e = index.position(b);
+      return new vscode.Range(s.line, s.character, e.line, e.character);
+    });
+    editor.setDecorations(this.deco.typed, ranges);
+    await sleep(HOLD_MS);
+    editor.setDecorations(this.deco.typed, []);
+    for (const fade of this.deco.fades) {
+      if (token.cancelled || editor.document.isClosed) return;
+      editor.setDecorations(fade, ranges);
+      await sleep(FADE_STEP_MS);
+      editor.setDecorations(fade, []);
+    }
+  }
+
+  private updateStatus(): void {
+    const main = this.mainItem;
+    if (this.enabled) {
+      main.text = `${this.preloading ? '$(sync~spin)' : '$(eye)'} ${vscode.l10n.t('Edit Replay')}`;
+      main.tooltip = this.preloading
+        ? vscode.l10n.t('Edit Replay is on (taking a snapshot of the files)\nClick or press Ctrl+Alt+R to turn it off')
+        : vscode.l10n.t('Edit Replay is on\nClick or press Ctrl+Alt+R to turn it off');
+    } else {
+      main.text = `$(eye-closed) ${vscode.l10n.t('Edit Replay off')}`;
+      main.tooltip = vscode.l10n.t('Edit Replay is off\nClick or press Ctrl+Alt+R to turn it on');
+    }
+    main.show();
+
+    const q = this.queueItem;
+    if (this.playing) {
+      q.text = `$(debug-stop) ${vscode.l10n.t('Replaying')}`;
+      q.tooltip = vscode.l10n.t('Click to stop the replay and clear the queue');
+      q.command = `${SECTION}.skip`;
+      q.show();
+    } else if (this.enabled && this.queue.length > 0) {
+      q.text = `$(play) ${vscode.l10n.t('{0} queued', this.queue.length)}`;
+      q.tooltip = vscode.l10n.t('Plays when you stop typing. Click to play now');
+      q.command = `${SECTION}.playNow`;
+      q.show();
+    } else {
+      q.hide();
+    }
+  }
+}
+
+export function activate(context: vscode.ExtensionContext): void {
+  context.subscriptions.push(new Replayer(context));
+}
+
+export function deactivate(): void {}
