@@ -2,7 +2,7 @@
 
 ## 0.4.0
 
-- First public release, as **Edit Replay** (`GamnaBit.vscode-edit-replay`). Settings and commands now use the `editReplay` prefix.
+- First public release, as **Edit Replay - Typing Animation** (`GamnaBit.vscode-edit-replay`). Settings and commands now use the `editReplay` prefix.
 - English and Korean UI.
 - Watches all workspace folders by default. Use `ignoreWorkspaceFolders` to skip large folders.
 - General-purpose defaults for `include` and `excludeFolders`.
