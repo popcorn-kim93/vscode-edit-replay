@@ -11,12 +11,13 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     permissions:
       contents: read
       id-token: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
@@ -29,4 +30,6 @@ jobs:
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         if: env.OVSX_PAT != ''
-        run: npx --yes ovsx publish *.vsix -p "$OVSX_PAT"
+        run: npx ovsx publish *.vsix -p "$OVSX_PAT"
+      - name: Wait until the Marketplace lists the new version
+        run: node scripts/wait-for-marketplace.js

@@ -1,8 +1,11 @@
 import { strict as assert } from 'assert';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
-import { buildFrames, type Frame, type Pace } from '../src/frames';
+import { buildFrames, estimateMs, type Frame, type Pace } from '../src/frames';
 import { decodeKnown } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
+import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from '../src/folders';
+import * as path from 'path';
+import { TextCache } from '../src/cache';
 
 function rebuildOld(newText: string, segs: Segment[]): string {
   let out = '';
@@ -210,3 +213,74 @@ assert.equal(isReadOnlyMode(0o100644), false);
 assert.equal(isReadOnlyMode(0o100666), false);
 assert.deepEqual(SOURCE_CONTROL_MARKERS.map((m) => m.dir), ['.git', '.svn', '.hg', '.plastic']);
 console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이터 목록');
+
+{
+  const work = path.resolve('/work');
+  const proj = path.join(work, 'proj');
+  const shared = path.join(work, 'shared');
+  const home = path.resolve('/home/me');
+
+  assert.equal(isInside(path.join(proj, 'src', 'a.ts'), proj), true);
+  assert.equal(isInside(proj, proj), true);
+  assert.equal(isInside(shared, proj), false);
+  assert.equal(isInside(path.join(work, 'proj2'), proj), false);
+  assert.equal(isInside(path.join(work, '..proj'), work), true);
+
+  assert.deepEqual(resolveExtraFolders(['../shared', shared + path.sep, '', '  '], [proj], home), [shared]);
+  assert.deepEqual(resolveExtraFolders(['~/libs', '~'], [], home), [path.join(home, 'libs'), home]);
+  assert.deepEqual(resolveExtraFolders(['sub'], [proj, shared], home), [path.join(proj, 'sub'), path.join(shared, 'sub')]);
+  assert.deepEqual(resolveExtraFolders(['sub'], [], home), []);
+
+  const names = new Set(['build', 'node_modules']);
+  const inBuild = path.resolve('/build/app');
+  assert.equal(excludedByFolder(path.join(inBuild, 'src', 'a.ts'), [inBuild], names), false);
+  assert.equal(excludedByFolder(path.join(inBuild, 'build', 'a.ts'), [inBuild], names), true);
+  assert.equal(excludedByFolder(path.join(inBuild, 'Node_Modules', 'x', 'a.js'), [inBuild], names), true);
+  assert.equal(excludedByFolder(path.join(work, 'build', 'a.ts'), [proj], names), true);
+  assert.equal(excludedByFolder(path.join(proj, 'build', 'x', 'a.ts'), [work, path.join(proj, 'build')], names), false);
+  console.log('ok  추가 폴더 경로 해석·제외 폴더 판정');
+}
+
+{
+  const cache = new TextCache();
+  const text = Array.from({ length: 300 }, (_, i) => `\t// 상점 항목 ${i}: FInventory::HasLimit() 확인\n`).join('');
+  cache.set('a', text);
+  cache.set('empty', '');
+  assert.equal(cache.get('a'), text);
+  assert.equal(cache.get('empty'), '');
+  assert.equal(cache.get('missing'), undefined);
+  assert.equal(cache.has('a'), true);
+  assert.ok(cache.byteSize() < Buffer.byteLength(text) / 3, '압축 후 1/3 미만이어야 함');
+  cache.delete('a');
+  assert.equal(cache.has('a'), false);
+  assert.equal(cache.size, 1);
+  cache.clear();
+  assert.equal(cache.size, 0);
+  console.log('ok  압축 스냅샷 캐시 (한글 포함 왕복)');
+}
+
+{
+  const body = Array.from({ length: 60 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
+  const total = (p: Pace) => playAll('', body, p).reduce((n, f) => n + f.delayMs, 0);
+  const capped = total({ ...pace, maxDurationMs: 2000 });
+  const unlimited = total({ ...pace, maxDurationMs: 0 });
+  const estimate = estimateMs(body, computeSegments('', body), pace);
+  assert.ok(capped <= 2000 + 200, `제한 2초: ${capped}ms`);
+  assert.ok(unlimited >= estimate * 0.9, `제한 없음은 원래 속도: ${unlimited}ms / 예상 ${estimate}ms`);
+  console.log(`ok  maxDurationMs 0 = 제한 없음 (제한 2초 ${(capped / 1000).toFixed(1)}초, 제한 없음 ${(unlimited / 1000).toFixed(1)}초)`);
+}
+
+{
+  const body = Array.from({ length: 60 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
+  const frames = playAll('a\nb\n', body, { ...pace, maxDurationMs: 1 });
+  const ms = frames.reduce((n, f) => n + f.delayMs, 0);
+  assert.equal(frames[frames.length - 1].text, body);
+  assert.ok(frames.length <= 10 && ms <= 300, `1ms 제한은 거의 즉시: ${frames.length}프레임 ${ms.toFixed(0)}ms`);
+  console.log(`ok  maxDurationMs 1 = 사실상 즉시 (${frames.length}프레임, ${ms.toFixed(0)}ms)`);
+}
+
+{
+  const sample = path.join(path.resolve('/work'), 'Src', 'Foo.ts');
+  assert.equal(pathKey(sample), process.platform === 'win32' ? sample.toLowerCase() : sample);
+  console.log(`ok  경로 키 대소문자 (${process.platform === 'win32' ? 'Windows: 무시' : '구분'})`);
+}

@@ -4,6 +4,8 @@ See what just changed. When a file is changed on disk from outside VS Code, Edit
 
 It was made for AI coding agents such as Claude Code, Codex CLI, Gemini CLI and Aider, which write files directly to disk. It works the same for any other tool that writes to disk.
 
+![Edit Replay replaying a method that Claude Code deletes and adds back](images/demo.gif)
+
 ## Features
 
 - **Typing replay**: new code is typed out character by character and highlighted in green.
@@ -38,17 +40,30 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
 | `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, … | Folders with these names are not watched |
 | `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
+| `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
 | `editReplay.maxFiles` | 20000 | Limit for the startup snapshot |
 | `editReplay.maxFileSizeKB` | 1024 | Larger files are not watched |
 | `editReplay.idleMs` | 3000 | Pause after your last keystroke before a replay starts |
 | `editReplay.charsPerSecond` | 50 | Typing speed |
 | `editReplay.deleteLinesPerSecond` | 6 | Deletion speed for multi-line deletes |
-| `editReplay.maxDurationMs` | 8000 | Longest replay of one file. Large edits are sped up |
-| `editReplay.openBeside` | true | Open files that are not on screen in the group beside the active one |
-| `editReplay.moveCursor` | true | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react |
+| `editReplay.maxDurationMs` | 8000 | Longest replay of one file, typing and deleting together. Large edits are sped up. 0 means no limit |
+| `editReplay.openBeside` | true | Replay files that are not on screen in another group, never over the editor you are using. Files already on screen replay in place |
+| `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so turn off `openBeside` with it |
 | `editReplay.skipSourceControl` | false | Skip changes made by source control operations (Git, SVN, Mercurial, Plastic SCM, Perforce) |
 | `editReplay.skipBulkChanges` | 0 (off) | Skip every change when this many files or more change within 2 seconds |
 | `editReplay.debounceMs` | 250 | Change notifications for one file within this time are merged |
+
+### Watching folders outside the workspace
+
+By default only the folders of the open workspace are watched. To watch another folder as well, for example shared code that lives next to the project, add it to `extraFolders`:
+
+```json
+"editReplay.extraFolders": ["../shared", "D:/libs/common"]
+```
+
+- Absolute paths are watched as they are. A leading `~` stands for your home folder.
+- Relative paths are resolved against each watched workspace folder, so `../shared` in your user settings only applies to projects that have a `shared` folder next to them. Folders that do not exist are skipped.
+- `include`, `excludeFolders`, `maxFiles` and the filters below apply to these folders too.
 
 ### Filtering out source control and bulk changes
 
@@ -71,10 +86,11 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 
 ## How it works
 
-- At startup the extension reads the watched files into memory once, as the "before" snapshot.
+- At startup the extension reads the watched files into memory once, as the "before" snapshot. The snapshot is kept compressed, at about a third of the size of the files.
 - After that it relies on the operating system's file change notifications. Only the file that changed is compared, and nothing is polled.
 - The replay starts after the file has been written, so it appears about half a second after the actual edit.
 - The extension never writes to your files and never uses the network.
+- In a workspace you have not trusted, workspace values of `extraFolders`, `include`, `maxFiles` and `maxFileSizeKB` are ignored, so a downloaded project cannot make the extension read files outside it.
 
 ## Limitations
 
@@ -92,6 +108,7 @@ VS Code 밖에서 디스크의 파일이 바뀌면, 그 파일을 열어 바뀐 
 - **켜고 끄기**: 상태 표시줄의 **수정 재생** 버튼을 누르거나 `Ctrl+Alt+R`을 누릅니다.
 - **재생 방식**: 읽기 전용 재생 탭에서 진행하고, 키보드 포커스는 옮기지 않습니다. 지울 부분은 빨갛게 표시한 뒤 한 줄씩 지우고, 새 코드는 초록색으로 한 글자씩 씁니다.
 - **입력 중일 때**: 들어온 수정은 대기열에 쌓였다가 입력을 멈추면 재생합니다. 재생 중에 키를 누르면 바로 멈춥니다.
+- **작업 영역 밖 폴더**: 프로젝트 옆의 공용 소스처럼 작업 영역에 없는 폴더도 감시하려면 `editReplay.extraFolders`에 절대 경로나 작업 영역 폴더 기준 상대 경로(예: `../shared`)를 넣습니다.
 - **필터**: 기본은 외부 변경을 전부 재생합니다. 소스 컨트롤 업데이트(Git, SVN, Mercurial, Plastic SCM, Perforce)를 거르려면 `editReplay.skipSourceControl`을 켜고, 여러 파일이 한꺼번에 바뀌는 변경을 거르려면 `editReplay.skipBulkChanges`를 10 정도로 둡니다.
 - **설정**: 설정 화면에서 `editReplay`를 검색합니다. VS Code가 한국어면 설명도 한국어로 나옵니다.
 

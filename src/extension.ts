@@ -1,10 +1,13 @@
 import * as vscode from 'vscode';
 import { promises as fs } from 'fs';
+import * as os from 'os';
 import * as path from 'path';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
 import { buildFrames, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
+import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from './folders';
+import { TextCache } from './cache';
 
 const SECTION = 'editReplay';
 const REPLAY_SCHEME = 'edit-replay';
@@ -22,6 +25,7 @@ interface Settings {
   include: string;
   excludeFolders: string[];
   ignoreWorkspaceFolders: string[];
+  extraFolders: string[];
   maxFiles: number;
   maxFileSizeKB: number;
   idleMs: number;
@@ -33,6 +37,12 @@ interface Settings {
   skipSourceControl: boolean;
   skipBulkChanges: number;
   debounceMs: number;
+}
+
+interface Root {
+  label: string;
+  base: vscode.WorkspaceFolder | vscode.Uri;
+  fsPath: string;
 }
 
 interface Pending {
@@ -60,18 +70,23 @@ function readSettings(): Settings {
     include: c.get<string>('include') || '**/*',
     excludeFolders: c.get<string[]>('excludeFolders', []),
     ignoreWorkspaceFolders: c.get<string[]>('ignoreWorkspaceFolders', []),
+    extraFolders: c.get<string[]>('extraFolders', []),
     maxFiles: Math.max(1, c.get<number>('maxFiles', 20000)),
     maxFileSizeKB: c.get<number>('maxFileSizeKB', 1024),
     idleMs: c.get<number>('idleMs', 3000),
     charsPerSecond: Math.max(1, c.get<number>('charsPerSecond', 50)),
     deleteLinesPerSecond: Math.max(1, c.get<number>('deleteLinesPerSecond', 6)),
-    maxDurationMs: Math.max(500, c.get<number>('maxDurationMs', 8000)),
+    maxDurationMs: durationLimit(c.get<number>('maxDurationMs', 8000)),
     openBeside: c.get<boolean>('openBeside', true),
-    moveCursor: c.get<boolean>('moveCursor', true),
+    moveCursor: c.get<boolean>('moveCursor', false),
     skipSourceControl: c.get<boolean>('skipSourceControl', false),
     skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),
     debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
   };
+}
+
+function durationLimit(ms: number): number {
+  return Math.max(0, ms);
 }
 
 function scopeChanged(a: Settings, b: Settings): boolean {
@@ -80,12 +95,13 @@ function scopeChanged(a: Settings, b: Settings): boolean {
     a.maxFileSizeKB !== b.maxFileSizeKB ||
     a.maxFiles !== b.maxFiles ||
     a.excludeFolders.join('|') !== b.excludeFolders.join('|') ||
-    a.ignoreWorkspaceFolders.join('|') !== b.ignoreWorkspaceFolders.join('|')
+    a.ignoreWorkspaceFolders.join('|') !== b.ignoreWorkspaceFolders.join('|') ||
+    a.extraFolders.join('|') !== b.extraFolders.join('|')
   );
 }
 
 function cacheKey(uri: vscode.Uri): string {
-  return uri.fsPath.toLowerCase();
+  return pathKey(uri.fsPath);
 }
 
 function isDirectory(p: string): Promise<boolean> {
@@ -166,7 +182,7 @@ class ReplayContent implements vscode.TextDocumentContentProvider {
 class Replayer implements vscode.Disposable {
   private settings = readSettings();
   private enabled: boolean;
-  private readonly cache = new Map<string, string>();
+  private readonly cache = new TextCache();
   private readonly created = new Set<string>();
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly selfSaves = new Map<string, number>();
@@ -174,6 +190,13 @@ class Replayer implements vscode.Disposable {
   private readonly changes = new ChangeLog();
   private queue: Pending[] = [];
   private watchers: vscode.Disposable[] = [];
+  private sourceControlWatchers: vscode.Disposable[] = [];
+  private readonly watchedMarkers = new Set<string>();
+  private sourceControlGeneration = 0;
+  private roots: Root[] = [];
+  private rootPaths: string[] = [];
+  private excludeNames = new Set<string>();
+  private replayColumn?: vscode.ViewColumn;
   private readonly subscriptions: vscode.Disposable[] = [];
   private readonly content = new ReplayContent();
   private readonly deco = createDecorations();
@@ -202,8 +225,8 @@ class Replayer implements vscode.Disposable {
       vscode.commands.registerCommand(`${SECTION}.playNow`, () => this.playNow()),
       vscode.commands.registerCommand(`${SECTION}.skip`, () => this.skip()),
       vscode.commands.registerCommand(`${SECTION}.rebuildCache`, () => this.rebuild()),
-      vscode.workspace.onWillSaveTextDocument((e) => this.selfSaves.set(cacheKey(e.document.uri), Date.now())),
-      vscode.workspace.onDidSaveTextDocument((d) => this.selfSaves.set(cacheKey(d.uri), Date.now())),
+      vscode.workspace.onWillSaveTextDocument((e) => this.rememberSave(e.document.uri)),
+      vscode.workspace.onDidSaveTextDocument((d) => this.rememberSave(d.uri)),
       vscode.workspace.onDidChangeTextDocument((e) => {
         const scheme = e.document.uri.scheme;
         if (scheme !== 'file' && scheme !== 'untitled') return;
@@ -213,11 +236,9 @@ class Replayer implements vscode.Disposable {
         if (e.kind === vscode.TextEditorSelectionChangeKind.Keyboard) this.markActivity();
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
-        if (!e.affectsConfiguration(SECTION)) return;
-        const prev = this.settings;
-        this.settings = readSettings();
-        if (scopeChanged(prev, this.settings)) void this.rebuild();
+        if (e.affectsConfiguration(SECTION)) this.reloadSettings();
       }),
+      vscode.workspace.onDidGrantWorkspaceTrust(() => this.reloadSettings()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => void this.rebuild()),
     );
 
@@ -227,10 +248,12 @@ class Replayer implements vscode.Disposable {
 
   dispose(): void {
     this.generation++;
+    this.sourceControlGeneration++;
     this.cancelCurrent();
     clearTimeout(this.pumpTimer);
     for (const t of this.debounceTimers.values()) clearTimeout(t);
     this.disposeWatchers();
+    this.disposeSourceControlWatchers();
     for (const d of this.subscriptions) d.dispose();
     for (const d of [this.deco.typed, this.deco.doomed, this.deco.caret, ...this.deco.fades]) d.dispose();
     this.content.dispose();
@@ -264,6 +287,21 @@ class Replayer implements vscode.Disposable {
     if (this.current) this.current.cancelled = true;
   }
 
+  private reloadSettings(): void {
+    const prev = this.settings;
+    this.settings = readSettings();
+    if (scopeChanged(prev, this.settings)) void this.rebuild();
+    else if (prev.skipSourceControl !== this.settings.skipSourceControl) void this.refreshSourceControlWatchers();
+  }
+
+  private rememberSave(uri: vscode.Uri): void {
+    const now = Date.now();
+    if (this.selfSaves.size > 64) {
+      for (const [key, at] of this.selfSaves) if (now - at >= SELF_SAVE_WINDOW_MS) this.selfSaves.delete(key);
+    }
+    this.selfSaves.set(cacheKey(uri), now);
+  }
+
   private markActivity(): void {
     this.lastActivity = Date.now();
     this.force = false;
@@ -284,8 +322,7 @@ class Replayer implements vscode.Disposable {
   }
 
   private isExcluded(uri: vscode.Uri): boolean {
-    const names = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
-    return uri.fsPath.split(/[\\/]/).some((seg) => names.has(seg.toLowerCase()));
+    return excludedByFolder(uri.fsPath, this.rootPaths, this.excludeNames);
   }
 
   private disposeWatchers(): void {
@@ -293,23 +330,65 @@ class Replayer implements vscode.Disposable {
     this.watchers = [];
   }
 
+  private disposeSourceControlWatchers(): void {
+    for (const w of this.sourceControlWatchers) w.dispose();
+    this.sourceControlWatchers = [];
+    this.watchedMarkers.clear();
+  }
+
+  private async refreshSourceControlWatchers(): Promise<void> {
+    const gen = ++this.sourceControlGeneration;
+    this.disposeSourceControlWatchers();
+    if (!this.settings.skipSourceControl) return;
+    const roots = this.roots;
+    for (const root of roots) {
+      for (const marker of SOURCE_CONTROL_MARKERS) {
+        for (const pattern of marker.patterns) this.watchSourceControl(root.base, `**/${marker.dir}/${pattern}`);
+      }
+    }
+    for (const root of roots) {
+      const uri = root.base instanceof vscode.Uri ? root.base : root.base.uri;
+      if (uri.scheme === 'file') await this.watchParentSourceControl(root.fsPath, gen);
+      if (gen !== this.sourceControlGeneration) return;
+    }
+  }
+
+  private async resolveRoots(): Promise<Root[]> {
+    const folders = this.targetFolders();
+    const roots: Root[] = folders.map((f) => ({ label: f.name, base: f, fsPath: f.uri.fsPath }));
+    const bases = folders.filter((f) => f.uri.scheme === 'file').map((f) => f.uri.fsPath);
+    for (const dir of resolveExtraFolders(this.settings.extraFolders, bases, os.homedir())) {
+      if (roots.some((r) => isInside(dir, r.fsPath))) {
+        this.log.info(vscode.l10n.t('Extra folder is already watched: {0}', dir));
+        continue;
+      }
+      if (!(await isDirectory(dir))) {
+        this.log.info(vscode.l10n.t('Extra folder not found, skipped: {0}', dir));
+        continue;
+      }
+      roots.push({ label: dir, base: vscode.Uri.file(dir), fsPath: dir });
+    }
+    return roots;
+  }
+
   private async rebuild(): Promise<void> {
     const gen = ++this.generation;
     this.disposeWatchers();
     this.cache.clear();
-    const folders = this.targetFolders();
+    this.excludeNames = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
+    const roots = await this.resolveRoots();
+    if (gen !== this.generation) return;
+    this.roots = roots;
+    this.rootPaths = roots.map((r) => r.fsPath);
 
-    for (const folder of folders) {
-      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, this.settings.include));
+    for (const root of roots) {
+      const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root.base, this.settings.include));
       w.onDidChange((u) => this.onFsEvent(u, false));
       w.onDidCreate((u) => this.onFsEvent(u, true));
       w.onDidDelete((u) => this.cache.delete(cacheKey(u)));
       this.watchers.push(w);
-      for (const marker of SOURCE_CONTROL_MARKERS) {
-        for (const pattern of marker.patterns) this.watchSourceControl(new vscode.RelativePattern(folder, `**/${marker.dir}/${pattern}`));
-      }
     }
-    for (const folder of folders) await this.watchParentSourceControl(folder, gen);
+    await this.refreshSourceControlWatchers();
     if (gen !== this.generation) return;
 
     this.preloading = true;
@@ -319,14 +398,14 @@ class Replayer implements vscode.Disposable {
     let found = 0;
     let limited = false;
     try {
-      for (const folder of folders) {
+      for (const root of roots) {
         const remaining = this.settings.maxFiles - found;
         if (remaining <= 0) {
           limited = true;
           break;
         }
         const uris = await vscode.workspace.findFiles(
-          new vscode.RelativePattern(folder, this.settings.include),
+          new vscode.RelativePattern(root.base, this.settings.include),
           this.excludeGlob(),
           remaining,
         );
@@ -349,8 +428,11 @@ class Replayer implements vscode.Disposable {
     if (gen !== this.generation) return;
     this.preloading = false;
     this.updateStatus();
-    const names = folders.map((f) => f.name).join(', ') || vscode.l10n.t('(none)');
-    this.log.info(vscode.l10n.t('Watching: {0} / snapshot of {1} files / {2} ms', names, count, Date.now() - started));
+    const names = roots.map((r) => r.label).join(', ') || vscode.l10n.t('(none)');
+    const megabytes = (this.cache.byteSize() / (1024 * 1024)).toFixed(1);
+    this.log.info(
+      vscode.l10n.t('Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms', names, count, megabytes, Date.now() - started),
+    );
     if (limited) this.warnLimit();
   }
 
@@ -368,33 +450,37 @@ class Replayer implements vscode.Disposable {
     });
   }
 
-  private async watchParentSourceControl(folder: vscode.WorkspaceFolder, gen: number): Promise<void> {
-    if (folder.uri.scheme !== 'file') return;
-    let dir = path.dirname(folder.uri.fsPath);
+  private async watchParentSourceControl(rootPath: string, gen: number): Promise<void> {
+    let dir = path.dirname(rootPath);
+    if (dir === rootPath) return;
     const found = new Set<string>();
     while (found.size < SOURCE_CONTROL_MARKERS.length) {
-      const patterns: vscode.RelativePattern[] = [];
+      const patterns: Array<[vscode.Uri, string]> = [];
       for (const marker of SOURCE_CONTROL_MARKERS) {
         if (found.has(marker.dir)) continue;
         const markerDir = path.join(dir, marker.dir);
         if (!(await isDirectory(markerDir))) continue;
         found.add(marker.dir);
-        for (const pattern of marker.patterns) patterns.push(new vscode.RelativePattern(vscode.Uri.file(markerDir), pattern));
+        for (const pattern of marker.patterns) patterns.push([vscode.Uri.file(markerDir), pattern]);
       }
-      if (gen !== this.generation) return;
-      for (const pattern of patterns) this.watchSourceControl(pattern);
+      if (gen !== this.sourceControlGeneration) return;
+      for (const [base, pattern] of patterns) this.watchSourceControl(base, pattern);
       const parent = path.dirname(dir);
       if (parent === dir) break;
       dir = parent;
     }
   }
 
-  private watchSourceControl(pattern: vscode.RelativePattern): void {
-    const w = vscode.workspace.createFileSystemWatcher(pattern);
+  private watchSourceControl(base: vscode.WorkspaceFolder | vscode.Uri, pattern: string): void {
+    const baseUri = base instanceof vscode.Uri ? base : base.uri;
+    const key = `${cacheKey(baseUri)}|${pattern}`;
+    if (this.watchedMarkers.has(key)) return;
+    this.watchedMarkers.add(key);
+    const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(base, pattern));
     w.onDidChange(() => this.onSourceControlEvent());
     w.onDidCreate(() => this.onSourceControlEvent());
     w.onDidDelete(() => this.onSourceControlEvent());
-    this.watchers.push(w);
+    this.sourceControlWatchers.push(w);
   }
 
   private async isReadOnly(uri: vscode.Uri): Promise<boolean> {
@@ -491,7 +577,7 @@ class Replayer implements vscode.Disposable {
     if (newText === undefined) return;
 
     const oldText = this.cache.has(key) ? this.cache.get(key)! : wasCreated ? '' : undefined;
-    this.cache.set(key, newText);
+    if (oldText !== newText) this.cache.set(key, newText);
 
     const savedAt = this.selfSaves.get(key);
     if (savedAt !== undefined && Date.now() - savedAt < SELF_SAVE_WINDOW_MS) return;
@@ -553,15 +639,16 @@ class Replayer implements vscode.Disposable {
       });
   }
 
-  private pickColumn(realDoc: vscode.TextDocument): vscode.ViewColumn {
-    const visible = vscode.window.visibleTextEditors.find((e) => e.document === realDoc);
-    if (visible?.viewColumn) return visible.viewColumn;
-    if (this.settings.openBeside && vscode.window.activeTextEditor) {
-      const activeColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
-      const other = vscode.window.tabGroups.all.find((g) => g.viewColumn !== activeColumn);
-      return other ? other.viewColumn : vscode.ViewColumn.Beside;
-    }
-    return vscode.ViewColumn.Active;
+  private pickColumn(realDoc: vscode.TextDocument): { column: vscode.ViewColumn; beside: boolean } {
+    const groups = vscode.window.tabGroups;
+    const activeColumn = groups.activeTabGroup.viewColumn;
+    const shown = vscode.window.visibleTextEditors.filter((e) => e.document === realDoc && e.viewColumn !== undefined);
+    const inPlace = shown.find((e) => e.viewColumn === activeColumn) ?? shown[0];
+    if (inPlace?.viewColumn) return { column: inPlace.viewColumn, beside: false };
+    if (!this.settings.openBeside) return { column: activeColumn, beside: false };
+    const others = groups.all.filter((g) => g.viewColumn !== activeColumn);
+    const target = others.find((g) => g.viewColumn === this.replayColumn) ?? others[0];
+    return { column: target ? target.viewColumn : vscode.ViewColumn.Beside, beside: true };
   }
 
   private replayUriFor(real: vscode.Uri): vscode.Uri {
@@ -605,6 +692,15 @@ class Replayer implements vscode.Disposable {
       if (e.document === realDoc && e.contentChanges.length > 0) token.cancelled = true;
     });
     const replayUri = this.replayUriFor(item.uri);
+    const replayKey = replayUri.toString();
+    const isReplayTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === replayKey;
+    let closedByUser = false;
+    const tabWatch = vscode.window.tabGroups.onDidChangeTabs((e) => {
+      if (!e.closed.some(isReplayTab)) return;
+      if (vscode.window.tabGroups.all.some((g) => g.tabs.some(isReplayTab))) return;
+      closedByUser = true;
+      token.cancelled = true;
+    });
     let realEditor: vscode.TextEditor | undefined;
     try {
       this.content.set(replayUri, item.oldText);
@@ -612,10 +708,27 @@ class Replayer implements vscode.Disposable {
       if (replayDoc.languageId !== realDoc.languageId) {
         replayDoc = await vscode.languages.setTextDocumentLanguage(replayDoc, realDoc.languageId);
       }
-      const column = this.pickColumn(realDoc);
+      const activeColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
+      const { column, beside } = this.pickColumn(realDoc);
       const replayEditor = await vscode.window.showTextDocument(replayDoc, { viewColumn: column, preserveFocus: true, preview: false });
+      if (beside) this.replayColumn = replayEditor.viewColumn ?? this.replayColumn;
+      this.log.info(
+        vscode.l10n.t(
+          'Replaying in editor group {0} (you are in group {1}, {2}): {3}',
+          replayEditor.viewColumn ?? '?',
+          activeColumn,
+          beside ? vscode.l10n.t('beside') : vscode.l10n.t('in place'),
+          item.uri.fsPath,
+        ),
+      );
 
       const last = await this.runFrames(replayEditor, replayUri, item, segs, token);
+      tabWatch.dispose();
+      if (closedByUser) {
+        this.log.info(vscode.l10n.t('Replay tab closed, stopped and cleared the queue: {0}', item.uri.fsPath));
+        this.skip();
+        return;
+      }
       if (!last || token.cancelled) return;
 
       const topLine = replayEditor.visibleRanges[0]?.start.line ?? 0;
@@ -629,6 +742,7 @@ class Replayer implements vscode.Disposable {
       await this.fadeHighlight(realEditor, item.newText, last.typed, token);
     } finally {
       realChanged.dispose();
+      tabWatch.dispose();
       await this.closeTabsOf(replayUri);
       this.content.forget(replayUri);
       if (realEditor) for (const d of [this.deco.typed, ...this.deco.fades]) realEditor.setDecorations(d, []);

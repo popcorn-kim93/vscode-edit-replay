@@ -47,7 +47,7 @@ export function estimateMs(newText: string, segs: Segment[], pace: Pace): number
 }
 
 export function* buildFrames(oldText: string, newText: string, segs: Segment[], pace: Pace): Generator<Frame> {
-  const scale = Math.max(1, estimateMs(newText, segs, pace) / pace.maxDurationMs);
+  const scale = pace.maxDurationMs > 0 ? Math.max(1, estimateMs(newText, segs, pace) / pace.maxDurationMs) : 1;
   const cps = pace.charsPerSecond * scale;
   const lps = pace.deleteLinesPerSecond * scale;
   const highlightMs = DELETE_HIGHLIGHT_MS / scale;
