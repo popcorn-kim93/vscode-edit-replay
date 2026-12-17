@@ -1,13 +1,5 @@
 # Edit Replay
 
-See what just changed. When a file is changed on disk from outside VS Code, Edit Replay opens it and replays the change as a typing animation.
-
-It was made for AI coding agents such as Claude Code, Codex CLI, Gemini CLI and Aider, which write files directly to disk. It works the same for any other tool that writes to disk.
-
-![Edit Replay replaying changes to three files while Claude Code runs a script](images/demo.gif)
-
-## Why this exists
-
 Be honest: nobody writes code by hand anymore, right? My setup is code on the left and an AI agent on the right, and the left half of my screen is basically dead. The agent is busy rewriting half the project while my editor just sits there in silence. So I made the editor look busy too. I chat with the AI, and to anyone walking by, it looks like I am coding furiously.
 
 How it works: when a file changes outside the editor, Edit Replay notices and replays the change as typing. The plan was to show only the AI's edits, but any change to a watched folder gets replayed, source control updates included. Not quite what I intended, but I kind of like it, so it stays. If you don't, `skipSourceControl` filters those out.
@@ -15,6 +7,14 @@ How it works: when a file changes outside the editor, Edit Replay notices and re
 About that filter: I have only tested it with SVN. It is built for Git, Mercurial, Plastic SCM and Perforce too, but if it misbehaves with yours, [open an issue](https://github.com/popcorn-kim93/vscode-edit-replay/issues) and I will fix it.
 
 Anyway, thanks, and have fun with it!
+
+## What it does
+
+See what just changed. When a file is changed on disk from outside VS Code, Edit Replay opens it and replays the change as a typing animation.
+
+It was made for AI coding agents such as Claude Code, Codex CLI, Gemini CLI and Aider, which write files directly to disk. It works the same for any other tool that writes to disk.
+
+![Edit Replay replaying changes to three files while Claude Code runs a script](images/demo.gif)
 
 ## Features
 
