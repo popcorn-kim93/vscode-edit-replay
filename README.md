@@ -64,7 +64,7 @@ Commands (Command Palette, `Edit Replay:`):
 
 ### Effects
 
-Particles are here! Effects you may have seen somewhere before (yes, Power Mode, we see you) now play in the replay too.
+Particles added! I also put in effects you may have seen somewhere (Power Mode).
 
 ![Star particles, a light shake, a burst over each erased line and a finish burst during a replay](images/effects.gif)
 
