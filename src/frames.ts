@@ -7,6 +7,13 @@ export interface Frame {
   caret?: number;
   focus: number;
   delayMs: number;
+  spark?: number;
+  erasedLines?: ErasedLines;
+}
+
+export interface ErasedLines {
+  at: number;
+  text: string;
 }
 
 export interface Pace {
@@ -84,8 +91,9 @@ export function* buildFrames(oldText: string, newText: string, segs: Segment[], 
         const n = Math.max(1, Math.ceil((lps * pace.minFrameMs) / 1000));
         const delay = (n * 1000) / lps;
         while (remaining.length > 0) {
+          const before = remaining;
           for (let k = 0; k < n && remaining.length > 0; k++) remaining = dropLastLine(remaining);
-          yield frame(delay, true);
+          yield { ...frame(delay, true), erasedLines: { at: h + remaining.length, text: before.slice(remaining.length) } };
         }
       } else {
         const rate = cps * BACKSPACE_SPEEDUP;
@@ -104,14 +112,18 @@ export function* buildFrames(oldText: string, newText: string, segs: Segment[], 
     const n = Math.max(1, Math.ceil((cps * pace.minFrameMs) / 1000));
     const delay = (n * 1000) / cps;
     while (h < seg.end) {
+      let spark: number | undefined;
       let budget = n;
       while (h < seg.end && budget > 0) {
-        if (!isSpace(newText.charCodeAt(h))) budget--;
+        if (!isSpace(newText.charCodeAt(h))) {
+          budget--;
+          spark = h + 1;
+        }
         h++;
       }
       while (h < seg.end && isSpace(newText.charCodeAt(h))) h++;
       focus = h;
-      yield { text: head() + tail, typed: [...typed, [seg.start, h]], caret: h, focus, delayMs: delay };
+      yield { text: head() + tail, typed: [...typed, [seg.start, h]], caret: h, focus, delayMs: delay, ...(spark !== undefined && { spark }) };
     }
     typed.push([seg.start, seg.end]);
   }

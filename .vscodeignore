@@ -13,3 +13,4 @@ package-lock.json
 **/*.map
 *.vsix
 images/demo.gif
+images/effects.gif

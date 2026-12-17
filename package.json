@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.6.0",
+  "version": "0.7.10",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -53,7 +53,13 @@
         "editReplay.extraFolders",
         "editReplay.include",
         "editReplay.maxFiles",
-        "editReplay.maxFileSizeKB"
+        "editReplay.maxFileSizeKB",
+        "editReplay.effects.customImages",
+        "editReplay.effects.size",
+        "editReplay.effects.frequency",
+        "editReplay.effects.count",
+        "editReplay.effects.duration",
+        "editReplay.effects.shakeIntensity"
       ]
     },
     "virtualWorkspaces": false
@@ -192,6 +198,91 @@
           "type": "boolean",
           "default": false,
           "description": "%config.moveCursor%"
+        },
+        "editReplay.effects.particles": {
+          "type": "string",
+          "enum": [
+            "off",
+            "sparks",
+            "pixels",
+            "stars",
+            "confetti",
+            "fire",
+            "custom"
+          ],
+          "enumDescriptions": [
+            "%config.effects.particles.off%",
+            "%config.effects.particles.sparks%",
+            "%config.effects.particles.pixels%",
+            "%config.effects.particles.stars%",
+            "%config.effects.particles.confetti%",
+            "%config.effects.particles.fire%",
+            "%config.effects.particles.custom%"
+          ],
+          "default": "stars",
+          "description": "%config.effects.particles%"
+        },
+        "editReplay.effects.color": {
+          "type": "string",
+          "enum": [
+            "preset",
+            "syntax"
+          ],
+          "enumDescriptions": [
+            "%config.effects.color.preset%",
+            "%config.effects.color.syntax%"
+          ],
+          "default": "preset",
+          "description": "%config.effects.color%"
+        },
+        "editReplay.effects.customImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.customImages%"
+        },
+        "editReplay.effects.size": {
+          "type": "number",
+          "default": 1,
+          "minimum": 0,
+          "description": "%config.effects.size%"
+        },
+        "editReplay.effects.frequency": {
+          "type": "number",
+          "default": 14,
+          "minimum": 0,
+          "description": "%config.effects.frequency%"
+        },
+        "editReplay.effects.count": {
+          "type": "integer",
+          "default": 9,
+          "minimum": 0,
+          "description": "%config.effects.count%"
+        },
+        "editReplay.effects.duration": {
+          "type": "number",
+          "default": 700,
+          "minimum": 0,
+          "description": "%config.effects.duration%"
+        },
+        "editReplay.effects.shake": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.effects.shake%"
+        },
+        "editReplay.effects.shakeIntensity": {
+          "type": "number",
+          "default": 2,
+          "minimum": 0,
+          "description": "%config.effects.shakeIntensity%"
+        },
+        "editReplay.effects.finishBurst": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.effects.finishBurst%"
         },
         "editReplay.skipSourceControl": {
           "type": "boolean",

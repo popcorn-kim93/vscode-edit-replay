@@ -6,6 +6,11 @@ import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filter
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
 import { TextCache } from '../src/cache';
+import { burstBox, burstCss, burstSize, burstSvg, burstTuning, PRESETS, restartable, svgDataUri } from '../src/particles';
+import { blockExtent, stableLineAbove, visualColumn } from '../src/layout';
+import { imageCandidates, loadImage, MAX_IMAGE_BYTES } from '../src/images';
+import * as fs from 'fs';
+import * as os from 'os';
 
 function rebuildOld(newText: string, segs: Segment[]): string {
   let out = '';
@@ -134,6 +139,28 @@ assert.deepEqual(
 );
 assert.deepEqual(lineDel[0].doomed, [2, 6], '삭제 전에 지울 줄 전체를 빨갛게 표시');
 console.log('ok  여러 줄 삭제가 아래부터 한 줄씩 지워짐');
+
+{
+  const erased = (frames: Frame[]) => frames.filter((f) => f.erasedLines).map((f) => [f.erasedLines!.at, f.erasedLines!.text]);
+  assert.deepEqual(erased(lineDel), [[4, 'c\n'], [2, 'b\n']], '지운 줄과 그 줄이 있던 자리');
+  assert.deepEqual(erased(playAll('x\ny\n', 'x\n')), [[2, 'y\n']]);
+  const added = playAll('a\n', 'a\nfoo();\n\tbar();\n');
+  assert.deepEqual(erased(added), [], '줄 추가에는 줄 폭죽 없음');
+  for (const f of added) {
+    if (f.spark !== undefined) assert.ok(f.spark > 0 && f.text.charCodeAt(f.spark - 1) > 32, '파티클은 마지막으로 친 글자에서');
+  }
+  assert.ok(added.some((f) => f.spark === 8 && f.caret === 10), '줄 끝을 친 프레임은 커서가 다음 줄로 가도 파티클은 줄 끝에서');
+  assert.equal(visualColumn('\tab', 1, 4), 4);
+  assert.equal(visualColumn('한글a', 2, 4), 4);
+  assert.equal(visualColumn('ab', 5, 4), 5);
+  assert.deepEqual(blockExtent([{ text: '  foo  ', from: 0 }, { text: '', from: 0 }, { text: '\tbarbaz', from: 0 }], 4), { left: 2, right: 10, first: 0, last: 2 });
+  assert.deepEqual(blockExtent([{ text: 'abc', from: 3 }, { text: '   ', from: 0 }], 4), undefined, '빈 줄만 지우면 폭죽 없음');
+  assert.equal(stableLineAbove(10, 200, 6 / 1000, 800, 40), 194, '초당 6줄·0.8초 폭죽: 지울 줄 6줄 위에 붙여야 재생 중에 안 지워짐');
+  assert.equal(stableLineAbove(198, 200, 6 / 1000, 800, 40), 198, '지우는 구간 첫 줄보다 위로는 안 감');
+  assert.equal(stableLineAbove(10, 200, 30 / 1000, 3100, 40), 160, '화면 높이를 넘지 않음');
+  assert.equal(stableLineAbove(10, 200, 6 / 1000, 800, 0), 199, '화면이 아주 작아도 지워지는 줄 자리(아래 글자가 올라오는 줄)에는 안 붙임');
+  console.log('ok  줄 삭제 폭죽 위치, 타이핑 파티클은 친 글자에서');
+}
 
 const typing = playAll('void A();\n', 'void A();\nvoid B();\n');
 assert.ok(typing.length >= 4, '타이핑이 여러 프레임에 걸쳐야 함');
@@ -284,3 +311,74 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   assert.equal(pathKey(sample), process.platform === 'win32' ? sample.toLowerCase() : sample);
   console.log(`ok  경로 키 대소문자 (${process.platform === 'win32' ? 'Windows: 무시' : '구분'})`);
 }
+
+{
+  const tuning = { size: 1, count: 9, durationMs: 700 };
+  const tag = { sparks: '<circle ', pixels: '<rect ', confetti: '<rect ', stars: '<path ', fire: '<ellipse ' } as const;
+  const sizes: string[] = [];
+  for (const preset of PRESETS) {
+    for (const kind of ['type', 'erase', 'finish'] as const) {
+      const svg = burstSvg(kind, preset, tuning);
+      const count = burstTuning(kind, tuning).count;
+      assert.equal(svg.split(tag[preset]).length - 1, count, `${preset}/${kind}: 입자 수`);
+      assert.equal((svg.match(/@keyframes p\d+\{/g) ?? []).length, count, `${preset}/${kind}: 키프레임 수`);
+      assert.ok(!/NaN|undefined|Infinity/.test(svg), `${preset}/${kind}: 잘못된 숫자`);
+      assert.ok(svg.startsWith('<svg ') && svg.endsWith('</svg>'));
+      if (kind === 'finish') sizes.push(`${preset} ${(svg.length / 1024).toFixed(1)}KB`);
+    }
+  }
+  assert.equal(burstBox('type', 2), 240);
+  assert.equal(burstTuning('finish', tuning).count, 45);
+  assert.equal(burstTuning('finish', { ...tuning, count: 100 }).count, 500);
+  for (const edge of [{ size: 0 }, { durationMs: 0 }, { count: 0 }]) {
+    assert.ok(!/NaN|undefined|Infinity/.test(burstSvg('type', 'fire', { ...tuning, ...edge })), JSON.stringify(edge));
+  }
+  assert.ok(burstSvg('type', 'sparks', { ...tuning, size: 2 }).includes('width="240"'));
+  const uri = svgDataUri(burstSvg('type', 'sparks', tuning));
+  assert.match(burstCss(uri, 120, 120, 'preset', 'exact', { px: 38, ch: -3 }), /;margin-left:calc\(-3ch - 60px\);margin-top:calc\(0\.7em \+ 38px - 60px\);/);
+  assert.match(burstCss(uri, 120, 120, 'preset', 'exact'), /^none;position:absolute;.*background:url\("data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+"\) no-repeat center \/ 120px 120px$/);
+  const syntax = burstCss(uri, 120, 120, 'syntax', 'contain');
+  assert.ok(syntax.includes('background-color:currentColor') && syntax.includes('-webkit-mask:url(') && syntax.includes('/ contain'));
+  assert.notEqual(burstSvg('type', 'sparks', tuning), burstSvg('type', 'sparks', tuning), '매번 다른 이미지');
+  const spread = { w: 400, h: 0 };
+  assert.deepEqual(burstSize('type', 1, spread), { w: 556, h: 156 }, '줄 폭죽은 줄 길이만큼 넓고 크게');
+  assert.equal(burstTuning('type', tuning, spread).count, 45, '줄이 길수록 입자가 많음');
+  for (const preset of PRESETS) {
+    const wideSvg = burstSvg('erase', preset, tuning, { w: 300, h: 60 });
+    assert.ok(wideSvg.includes('width="456" height="216"') && !/NaN|undefined|Infinity/.test(wideSvg), `${preset}: 줄 폭죽`);
+  }
+  assert.match(burstCss(uri, 556, 156, 'preset', 'exact', { px: 0, ch: 12.5 }), /;width:556px;height:156px;margin-left:calc\(12\.5ch - 278px\);margin-top:calc\(0\.7em \+ 0px - 78px\);/);
+  console.log(`ok  파티클 프리셋 5종 (마무리 폭죽 크기: ${sizes.join(', ')})`);
+}
+
+{
+  assert.equal(restartable('data:image/gif;base64,AAAA', 5), 'data:image/gif;r=5;base64,AAAA');
+  assert.equal(restartable('data:image/svg+xml,<svg/>', 5), 'data:image/svg+xml;r=5,<svg/>');
+  assert.equal(restartable('https://x.dev/a.gif', 5), 'https://x.dev/a.gif?r=5');
+  assert.equal(restartable('https://x.dev/a.gif?v=1', 5), 'https://x.dev/a.gif?v=1&r=5');
+  console.log('ok  GIF 재시작 주소');
+}
+
+(async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'edit-replay-img-'));
+  const gif = Buffer.from('R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7', 'base64');
+  fs.writeFileSync(path.join(dir, 'boom.gif'), gif);
+  fs.writeFileSync(path.join(dir, 'big.png'), Buffer.alloc(MAX_IMAGE_BYTES + 1));
+  fs.writeFileSync(path.join(dir, 'notes.txt'), 'x');
+  const home = path.join(dir, 'home');
+  assert.deepEqual(imageCandidates('~/a.gif', [dir], home), [path.join(home, 'a.gif')]);
+  assert.deepEqual(imageCandidates('fx/a.gif', ['/w1', '/w2'], home), [path.resolve('/w1', 'fx/a.gif'), path.resolve('/w2', 'fx/a.gif')]);
+  assert.equal(await loadImage('boom.gif', ['/nowhere', dir], home), `data:image/gif;base64,${gif.toString('base64')}`);
+  assert.equal(await loadImage(path.join(dir, 'boom.gif'), [], home), `data:image/gif;base64,${gif.toString('base64')}`);
+  assert.equal(await loadImage('data:image/png;base64,AAAA', [], home), 'data:image/png;base64,AAAA');
+  const fails = async (entry: string, message: RegExp) => assert.rejects(loadImage(entry, [dir], home), message);
+  await fails('big.png', /larger than 1024 KB/);
+  await fails('notes.txt', /unsupported image type: \.txt/);
+  await fails('missing.gif', /file not found/);
+  await fails('http://x.dev/a.gif', /only https/);
+  fs.rmSync(dir, { recursive: true, force: true });
+  console.log('ok  사용자 이미지 불러오기 (경로·크기 제한·형식·https만 허용)');
+})().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

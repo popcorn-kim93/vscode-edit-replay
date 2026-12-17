@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.7.10
+
+- Replay effects, on by default with `stars` particles, shake and the finish burst. They are drawn at the replay cursor, never in the editor you are typing in, and they stay off while `workbench.reduceMotion` is on.
+  - `effects.particles`: bursts while code is typed and erased, in five styles (`sparks`, `pixels`, `stars`, `confetti`, `fire`) or your own images (`custom` with `effects.customImages`; GIFs restart on every burst). Each burst stays where it was drawn. When whole lines are erased, a larger burst spreads over each line, sized to its length.
+  - `effects.color`: the style's colors, or `syntax` for the syntax color of the code being typed.
+  - `effects.shake`: the replay text shakes a little.
+  - `effects.finishBurst`: a larger burst where the change ends. Only while particles are not `off`.
+  - Tuning: `effects.size`, `effects.frequency`, `effects.count`, `effects.duration`, `effects.shakeIntensity`. None of them has an upper limit.
+- Fix: replays keep the set speed. Before, the time the editor took to show each step was added on top of the set pace, so replays ran slower than set, and more so with effects on. When the editor falls behind, steps are now skipped to stay on time.
+- The log shows how long each replay took against the planned time.
+- The replay tab scrolls sideways too, so the cursor stays in view while a long line is typed or erased.
+
 ## 0.6.0
 
 - New `extraFolders` setting: watches folders outside the workspace too. Give absolute paths, or paths relative to each workspace folder such as `../shared`.

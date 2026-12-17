@@ -109,7 +109,12 @@ async function countdown(label, seconds) {
 function prepare() {
   fs.mkdirSync(path.join(folder, 'src'), { recursive: true });
   fs.mkdirSync(path.join(folder, '.vscode'), { recursive: true });
-  fs.writeFileSync(path.join(folder, '.vscode', 'settings.json'), JSON.stringify(settings, null, 2) + '\n');
+  const settingsPath = path.join(folder, '.vscode', 'settings.json');
+  let current = {};
+  try {
+    current = JSON.parse(fs.readFileSync(settingsPath, 'utf8'));
+  } catch {}
+  fs.writeFileSync(settingsPath, JSON.stringify({ ...current, ...settings }, null, 2) + '\n');
   const changed = [];
   for (const key of Object.keys(files)) {
     if (read(files[key].path) !== files[key].before) {

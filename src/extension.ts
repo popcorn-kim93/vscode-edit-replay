@@ -8,6 +8,9 @@ import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from './folders';
 import { TextCache } from './cache';
+import { DEFAULT_EFFECTS, Effects, type EffectOptions, type LineBlock } from './effects';
+import { stableLineAbove } from './layout';
+import { PRESETS } from './particles';
 
 const SECTION = 'editReplay';
 const REPLAY_SCHEME = 'edit-replay';
@@ -37,6 +40,7 @@ interface Settings {
   skipSourceControl: boolean;
   skipBulkChanges: number;
   debounceMs: number;
+  effects: EffectOptions;
 }
 
 interface Root {
@@ -82,7 +86,33 @@ function readSettings(): Settings {
     skipSourceControl: c.get<boolean>('skipSourceControl', false),
     skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),
     debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
+    effects: readEffects(c),
   };
+}
+
+function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
+  const d = DEFAULT_EFFECTS;
+  const num = (key: string, fallback: number) => {
+    const v = Number(c.get<number>(key, fallback));
+    return Number.isFinite(v) ? Math.max(0, v) : fallback;
+  };
+  const particles = c.get<string>('effects.particles', d.particles);
+  return {
+    particles: particles === 'custom' || (PRESETS as readonly string[]).includes(particles) ? (particles as EffectOptions['particles']) : 'off',
+    color: c.get<string>('effects.color') === 'syntax' ? 'syntax' : 'preset',
+    customImages: c.get<string[]>('effects.customImages', []).filter((e) => typeof e === 'string' && e.trim() !== ''),
+    size: num('effects.size', d.size),
+    frequency: num('effects.frequency', d.frequency),
+    count: Math.round(num('effects.count', d.count)),
+    durationMs: num('effects.duration', d.durationMs),
+    shake: c.get<boolean>('effects.shake', d.shake),
+    shakeIntensity: num('effects.shakeIntensity', d.shakeIntensity),
+    finishBurst: c.get<boolean>('effects.finishBurst', d.finishBurst),
+  };
+}
+
+function reduceMotion(): boolean {
+  return vscode.workspace.getConfiguration('workbench').get<string>('reduceMotion') === 'on';
 }
 
 function durationLimit(ms: number): number {
@@ -203,6 +233,7 @@ class Replayer implements vscode.Disposable {
   private readonly mainItem = vscode.window.createStatusBarItem(`${SECTION}.main`, vscode.StatusBarAlignment.Right, 100);
   private readonly queueItem = vscode.window.createStatusBarItem(`${SECTION}.queue`, vscode.StatusBarAlignment.Right, 99);
   private readonly log = vscode.window.createOutputChannel('Edit Replay', { log: true });
+  private readonly effects = new Effects(this.log);
   private current?: Token;
   private playing = false;
   private force = false;
@@ -237,11 +268,13 @@ class Replayer implements vscode.Disposable {
       }),
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration(SECTION)) this.reloadSettings();
+        else if (e.affectsConfiguration('workbench.reduceMotion')) this.applyEffects();
       }),
       vscode.workspace.onDidGrantWorkspaceTrust(() => this.reloadSettings()),
       vscode.workspace.onDidChangeWorkspaceFolders(() => void this.rebuild()),
     );
 
+    this.applyEffects();
     this.updateStatus();
     void this.rebuild();
   }
@@ -256,6 +289,7 @@ class Replayer implements vscode.Disposable {
     this.disposeSourceControlWatchers();
     for (const d of this.subscriptions) d.dispose();
     for (const d of [this.deco.typed, this.deco.doomed, this.deco.caret, ...this.deco.fades]) d.dispose();
+    this.effects.dispose();
     this.content.dispose();
     this.mainItem.dispose();
     this.queueItem.dispose();
@@ -290,8 +324,13 @@ class Replayer implements vscode.Disposable {
   private reloadSettings(): void {
     const prev = this.settings;
     this.settings = readSettings();
+    this.applyEffects();
     if (scopeChanged(prev, this.settings)) void this.rebuild();
     else if (prev.skipSourceControl !== this.settings.skipSourceControl) void this.refreshSourceControlWatchers();
+  }
+
+  private applyEffects(): void {
+    this.effects.configure(this.settings.effects, reduceMotion());
   }
 
   private rememberSave(uri: vscode.Uri): void {
@@ -739,8 +778,11 @@ class Replayer implements vscode.Disposable {
       });
       realEditor.revealRange(new vscode.Range(topLine, 0, topLine, 0), vscode.TextEditorRevealType.AtTop);
       await this.closeTabsOf(replayUri);
+      const end = new LineIndex(item.newText).position(last.typed.length > 0 ? last.typed[last.typed.length - 1][1] : last.focus);
+      this.effects.finish(realEditor, new vscode.Position(end.line, end.character));
       await this.fadeHighlight(realEditor, item.newText, last.typed, token);
     } finally {
+      this.effects.stop();
       realChanged.dispose();
       tabWatch.dispose();
       await this.closeTabsOf(replayUri);
@@ -759,14 +801,29 @@ class Replayer implements vscode.Disposable {
     const doc = editor.document;
     const stopped = () => token.cancelled || doc.isClosed;
     let shown = item.oldText;
-    let lastRevealLine = -1;
+    let revealed: vscode.Position | undefined;
     let last: Frame | undefined;
+    const started = Date.now();
+    let due = started;
+    let frames = 0;
+    let drawn = 0;
+    let updates = 0;
+    let updateMs = 0;
 
     for (const frame of buildFrames(item.oldText, item.newText, segs, this.pace(item.newText))) {
       if (stopped()) return undefined;
+      frames++;
+      if (frame.delayMs > 0 && Date.now() >= due + frame.delayMs) {
+        due += frame.delayMs;
+        continue;
+      }
+      drawn++;
       if (frame.text !== shown) {
         this.content.set(replayUri, frame.text);
+        const sent = Date.now();
         await waitForText(doc, frame.text, FRAME_WAIT_MS);
+        updates++;
+        updateMs += Date.now() - sent;
         shown = frame.text;
         if (stopped()) return undefined;
       }
@@ -782,6 +839,26 @@ class Replayer implements vscode.Disposable {
       editor.setDecorations(this.deco.doomed, frame.doomed ? [range(frame.doomed)] : []);
       const caret = frame.caret !== undefined ? pos(frame.caret) : undefined;
       editor.setDecorations(this.deco.caret, caret && caret.character > 0 ? [new vscode.Range(caret.translate(0, -1), caret)] : []);
+      let block: LineBlock | undefined;
+      let revealFrom: vscode.Position | undefined;
+      const erased = frame.erasedLines;
+      const life = this.effects.burstLifeMs();
+      if (erased && frame.doomed && life > 0) {
+        const start = pos(erased.at);
+        const prefix = frame.text.slice(erased.at - start.character, erased.at);
+        const lines = erased.text.split('\n');
+        const count = erased.text.endsWith('\n') ? lines.length - 1 : lines.length;
+        const view = editor.visibleRanges[0];
+        const room = view ? view.end.line - view.start.line - 3 : Number.MAX_SAFE_INTEGER;
+        const anchor = new vscode.Position(stableLineAbove(pos(frame.doomed[0]).line, start.line, count / frame.delayMs, life, room), 0);
+        block = {
+          anchor,
+          top: start.line,
+          rows: lines.map((text, i) => (i === 0 ? { text: prefix + text, from: prefix.length } : { text, from: 0 })),
+        };
+        revealFrom = anchor;
+      }
+      if (caret) this.effects.frame(editor, frame.doomed ? caret : frame.spark !== undefined ? pos(frame.spark) : undefined, frame.doomed ? pos(frame.doomed[0]) : undefined, block);
 
       const focus = pos(frame.focus);
       if (this.settings.moveCursor) {
@@ -789,14 +866,26 @@ class Replayer implements vscode.Disposable {
         const sel = editor.selection;
         if (!sel.isEmpty || !sel.active.isEqual(at)) editor.selection = new vscode.Selection(at, at);
       }
-      if (focus.line !== lastRevealLine) {
-        lastRevealLine = focus.line;
-        editor.revealRange(new vscode.Range(focus, focus), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
+      if (!revealed?.isEqual(focus)) {
+        revealed = focus;
+        editor.revealRange(new vscode.Range(revealFrom ?? focus, focus), vscode.TextEditorRevealType.InCenterIfOutsideViewport);
       }
 
       last = frame;
-      await sleep(frame.delayMs);
+      due += frame.delayMs;
+      await sleep(Math.max(0, due - Date.now()));
     }
+    this.log.info(
+      vscode.l10n.t(
+        'Replay took {0} s (planned {1} s), {2} of {3} frames drawn, text updates took {4} ms on average: {5}',
+        ((Date.now() - started) / 1000).toFixed(1),
+        ((due - started) / 1000).toFixed(1),
+        drawn,
+        frames,
+        updates > 0 ? Math.round(updateMs / updates) : 0,
+        item.uri.fsPath,
+      ),
+    );
     return last;
   }
 
