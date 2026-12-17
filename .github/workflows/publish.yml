@@ -24,12 +24,26 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: npm run package
+      - name: Check the Marketplace for this version
+        id: marketplace
+        run: node scripts/marketplace.js check
       - name: Publish to Visual Studio Marketplace
-        run: npx vsce publish --oidc --no-dependencies --packagePath *.vsix
-      - name: Publish to Open VSX
+        if: steps.marketplace.outputs.listed != 'true'
+        run: npx vsce publish --oidc --no-dependencies --skip-duplicate --packagePath *.vsix
+      - name: Check for an Open VSX token
+        id: ovsx
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        if: env.OVSX_PAT != ''
-        run: npx ovsx publish *.vsix -p "$OVSX_PAT"
+        run: |
+          if [ -n "$OVSX_PAT" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice::OVSX_PAT is not set, Open VSX is skipped."
+          fi
+      - name: Publish to Open VSX
+        if: steps.ovsx.outputs.enabled == 'true'
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: npx ovsx publish *.vsix --skip-duplicate -p "$OVSX_PAT"
       - name: Wait until the Marketplace lists the new version
-        run: node scripts/wait-for-marketplace.js
+        run: node scripts/marketplace.js wait

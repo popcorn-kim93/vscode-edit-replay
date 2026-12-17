@@ -1,8 +1,8 @@
+const fs = require('fs');
 const { publisher, name, version } = require('../package.json');
 
 const id = `${publisher}.${name}`;
-const limitMinutes = Number(process.env.WAIT_MINUTES || 20);
-const started = Date.now();
+const command = process.argv[2];
 
 async function listedVersions() {
   const res = await fetch('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {
@@ -15,7 +15,15 @@ async function listedVersions() {
   return ext ? ext.versions.map((v) => v.version) : [];
 }
 
-(async () => {
+async function check() {
+  const listed = (await listedVersions().catch(() => [])).includes(version);
+  console.log(listed ? `${id} ${version} is already on the Marketplace, the upload is skipped.` : `${id} ${version} is not on the Marketplace yet.`);
+  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `listed=${listed}\n`);
+}
+
+async function wait() {
+  const limitMinutes = Number(process.env.WAIT_MINUTES || 20);
+  const started = Date.now();
   for (;;) {
     const versions = await listedVersions().catch(() => []);
     const listed = versions.join(', ') || 'none';
@@ -30,4 +38,11 @@ async function listedVersions() {
     console.log(`Waiting for ${version} to pass validation (listed: ${listed})`);
     await new Promise((r) => setTimeout(r, 30000));
   }
-})();
+}
+
+const commands = { check, wait };
+if (!commands[command]) {
+  console.error('Usage: node scripts/marketplace.js check|wait');
+  process.exit(2);
+}
+commands[command]();
