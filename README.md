@@ -8,12 +8,6 @@ About that filter: I have only tested it with SVN. It is built for Git, Mercuria
 
 Anyway, thanks, and have fun with it!
 
-## What it does
-
-See what just changed. When a file is changed on disk from outside VS Code, Edit Replay opens it and replays the change as a typing animation.
-
-It was made for AI coding agents such as Claude Code, Codex CLI, Gemini CLI and Aider, which write files directly to disk. It works the same for any other tool that writes to disk.
-
 ![Edit Replay replaying changes to three files while Claude Code runs a script](images/demo.gif)
 
 ## Features
