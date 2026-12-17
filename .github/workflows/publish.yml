@@ -30,20 +30,16 @@ jobs:
       - name: Publish to Visual Studio Marketplace
         if: steps.marketplace.outputs.listed != 'true'
         run: npx vsce publish --oidc --no-dependencies --skip-duplicate --packagePath *.vsix
-      - name: Check for an Open VSX token
-        id: ovsx
+      - name: Wait until the Marketplace lists the new version
+        run: node scripts/marketplace.js wait
+      - name: Publish to Open VSX
+        if: ${{ !cancelled() }}
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            echo "enabled=true" >> "$GITHUB_OUTPUT"
+            npx ovsx publish *.vsix --skip-duplicate -p "$OVSX_PAT"
           else
-            echo "::notice::OVSX_PAT is not set, Open VSX is skipped."
+            unset OVSX_PAT
+            npx ovsx publish *.vsix --skip-duplicate --trusted-publishing
           fi
-      - name: Publish to Open VSX
-        if: steps.ovsx.outputs.enabled == 'true'
-        env:
-          OVSX_PAT: ${{ secrets.OVSX_PAT }}
-        run: npx ovsx publish *.vsix --skip-duplicate -p "$OVSX_PAT"
-      - name: Wait until the Marketplace lists the new version
-        run: node scripts/marketplace.js wait
