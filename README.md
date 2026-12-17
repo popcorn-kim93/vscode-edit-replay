@@ -4,7 +4,7 @@ See what just changed. When a file is changed on disk from outside VS Code, Edit
 
 It was made for AI coding agents such as Claude Code, Codex CLI, Gemini CLI and Aider, which write files directly to disk. It works the same for any other tool that writes to disk.
 
-![Edit Replay replaying a method that Claude Code deletes and adds back](images/demo.gif)
+![Edit Replay replaying changes to three files while Claude Code runs a script](images/demo.gif)
 
 ## Features
 
