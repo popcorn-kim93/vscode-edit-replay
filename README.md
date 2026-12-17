@@ -1,10 +1,10 @@
 # Edit Replay
 
-Be honest: nobody writes code by hand anymore, right? My setup is code on the left and an AI agent on the right, and the left half of my screen is basically dead. The agent is busy rewriting half the project while my editor just sits there in silence. So I made the editor look busy too. I chat with the AI, and to anyone walking by, it looks like I am coding furiously.
+Nobody here still writes code by hand, right? In this great age of AI, people no longer type code. I work with code on the left and an AI agent on the right, and my left screen is as good as dead. The AI is busy fixing code while my left window stays way too quiet! I only chat with the AI, but I thought it would be fun if, to anyone looking over, it seemed like I was hard at work coding. So I made this.
 
-How it works: when a file changes outside the editor, Edit Replay notices and replays the change as typing. The plan was to show only the AI's edits, but any change to a watched folder gets replayed, source control updates included. Not quite what I intended, but I kind of like it, so it stays. If you don't, `skipSourceControl` filters those out.
+The idea is simple. When a file changes outside the editor rather than inside it, Edit Replay notices and replays the change as a typing animation. I meant it to show only the AI's edits, but when files in a watched folder change some other way, such as a source control update, those replay too. Not quite what I intended... but I don't mind it, so I kept it as a feature.
 
-About that filter: I have only tested it with SVN. It is built for Git, Mercurial, Plastic SCM and Perforce too, but if it misbehaves with yours, [open an issue](https://github.com/popcorn-kim93/vscode-edit-replay/issues) and I will fix it.
+Still, I added the `editReplay.skipSourceControl` filter so you can skip changes made by source control. I have only tested it with SVN, though, so I can't say for sure that it works right with other source control tools. If something looks off, let me know in an [issue](https://github.com/popcorn-kim93/vscode-edit-replay/issues). If there is demand, I will fix more bugs on that side.
 
 Anyway, thanks, and have fun with it!
 
@@ -149,8 +149,6 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 그래도 소스 컨트롤로 바뀐 건 거를 수 있게 `editReplay.skipSourceControl` 필터를 만들어 뒀습니다. 다만 SVN에서만 테스트해 봐서 다른 소스 컨트롤에서도 정확히 동작하는지는 모르겠습니다. 쓰시다가 이상하면 [이슈](https://github.com/popcorn-kim93/vscode-edit-replay/issues)로 알려 주세요. 수요가 있으면 그쪽 버그도 더 고쳐 보겠습니다.
 
 여튼 감사합니다, 재밌게 써 주세요!
-
-VS Code 밖에서 디스크의 파일이 바뀌면, 그 파일을 열어 바뀐 부분을 타이핑 애니메이션으로 다시 보여 주는 확장입니다. 파일을 디스크에 직접 쓰는 AI 에이전트(Claude Code, Codex CLI, Gemini CLI, Aider 등)를 위해 만들었고, 다른 도구가 쓴 변경도 똑같이 재생합니다.
 
 - **켜고 끄기**: 상태 표시줄의 **수정 재생** 버튼을 누르거나 `Ctrl+Alt+R`을 누릅니다.
 - **재생 방식**: 읽기 전용 재생 탭에서 진행하고, 키보드 포커스는 옮기지 않습니다. 지울 부분은 빨갛게 표시한 뒤 한 줄씩 지우고, 새 코드는 초록색으로 한 글자씩 씁니다.

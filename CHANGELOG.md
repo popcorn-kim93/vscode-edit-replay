@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.12
+## 0.7.13
 
 - Replay effects, on by default with `stars` particles, shake and the finish burst. They are drawn at the replay cursor, never in the editor you are typing in, and they stay off while `workbench.reduceMotion` is on.
   - `effects.particles`: bursts while code is typed and erased, in five styles (`sparks`, `pixels`, `stars`, `confetti`, `fire`) or your own images (`custom` with `effects.customImages`; GIFs restart on every burst). Each burst stays where it was drawn. When whole lines are erased, a larger burst spreads over each line, sized to its length.
