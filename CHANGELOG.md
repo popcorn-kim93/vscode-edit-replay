@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.8.14
+## 0.8.15
 
-- Catch-up now goes by how far replays have fallen behind, not by how many files are waiting: by default 1.5 times as fast once the oldest waiting edit has waited 10 seconds, twice at 20 and 3 times at 30, so many edits to a single file speed up too. The stage settings are now `catchUp.stage1Seconds` to `catchUp.stage3Seconds`; the `stageNQueued` settings from 0.8.6 are no longer read.
+- Catch-up now goes by how far replays have fallen behind, not by how many files are waiting: by default twice as fast once the oldest waiting edit has waited 10 seconds, 4 times at 20 and 6 times at 30, so many edits to a single file speed up too. The stage settings are now `catchUp.stage1Seconds` to `catchUp.stage3Seconds`; the `stageNQueued` settings from 0.8.6 are no longer read.
 - Replays no longer stop when the file is changed again from outside while it plays, as when an AI agent edits the same file every few seconds: the replay finishes and the next change follows it. A replay about to start also takes in the changes that arrived since, instead of being skipped. Your own edits to the file still stop the replay.
 - In the Settings editor, the custom image lists come right after `effects.particles`.
 - New `effects.follow` setting: bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended.

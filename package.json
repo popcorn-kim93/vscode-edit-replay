@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.14",
+  "version": "0.8.15",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -164,7 +164,7 @@
         },
         "editReplay.catchUp.stage1Speed": {
           "type": "number",
-          "default": 1.5,
+          "default": 2,
           "minimum": 1,
           "description": "%config.catchUp.stage1Speed%",
           "order": 9
@@ -178,7 +178,7 @@
         },
         "editReplay.catchUp.stage2Speed": {
           "type": "number",
-          "default": 2,
+          "default": 4,
           "minimum": 1,
           "description": "%config.catchUp.stage2Speed%",
           "order": 11
@@ -192,7 +192,7 @@
         },
         "editReplay.catchUp.stage3Speed": {
           "type": "number",
-          "default": 3,
+          "default": 6,
           "minimum": 1,
           "description": "%config.catchUp.stage3Speed%",
           "order": 13

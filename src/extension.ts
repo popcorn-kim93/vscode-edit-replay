@@ -102,7 +102,7 @@ function readSettings(): Settings {
 
 function readCatchUp(c: vscode.WorkspaceConfiguration): CatchUpStage[] {
   if (!c.get<boolean>('catchUp.enabled', true)) return [];
-  const defaults: Array<[number, number]> = [[10, 1.5], [20, 2], [30, 3]];
+  const defaults: Array<[number, number]> = [[10, 2], [20, 4], [30, 6]];
   return defaults.map(([seconds, speed], i) => ({
     seconds: Math.max(0, Number(c.get<number>(`catchUp.stage${i + 1}Seconds`, seconds)) || 0),
     speed: Math.max(1, Number(c.get<number>(`catchUp.stage${i + 1}Speed`, speed)) || 1),
