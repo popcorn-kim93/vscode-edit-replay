@@ -8,7 +8,7 @@ import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from './folders';
 import { TextCache } from './cache';
-import { DEFAULT_EFFECTS, Effects, type EffectOptions, type LineBlock } from './effects';
+import { DEFAULT_EFFECTS, Effects, type CustomImages, type EffectOptions, type LineBlock } from './effects';
 import { stableLineAbove } from './layout';
 import { PRESETS } from './particles';
 
@@ -107,6 +107,17 @@ function readCatchUp(c: vscode.WorkspaceConfiguration): CatchUpStage[] {
   }));
 }
 
+function readCustomImages(c: vscode.WorkspaceConfiguration): CustomImages {
+  const list = (key: string) => {
+    const v = c.get<unknown>(key, []);
+    return Array.isArray(v) ? v.filter((e): e is string => typeof e === 'string' && e.trim() !== '') : [];
+  };
+  const sets: CustomImages = { type: list('effects.typeImages'), erase: list('effects.eraseImages'), finish: list('effects.finishImages') };
+  if (sets.type.length + sets.erase.length + sets.finish.length > 0) return sets;
+  const legacy = list('effects.customImages');
+  return { type: legacy, erase: legacy, finish: legacy };
+}
+
 function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
   const d = DEFAULT_EFFECTS;
   const num = (key: string, fallback: number) => {
@@ -117,7 +128,7 @@ function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
   return {
     particles: particles === 'custom' || (PRESETS as readonly string[]).includes(particles) ? (particles as EffectOptions['particles']) : 'off',
     color: c.get<string>('effects.color') === 'syntax' ? 'syntax' : 'preset',
-    customImages: c.get<string[]>('effects.customImages', []).filter((e) => typeof e === 'string' && e.trim() !== ''),
+    customImages: readCustomImages(c),
     size: num('effects.size', d.size),
     frequency: num('effects.frequency', d.frequency),
     count: Math.round(num('effects.count', d.count)),
@@ -901,7 +912,7 @@ class Replayer implements vscode.Disposable {
       let block: LineBlock | undefined;
       let revealFrom: vscode.Position | undefined;
       const erased = frame.erasedLines;
-      const life = this.effects.burstLifeMs();
+      const life = this.effects.burstLifeMs('erase');
       if (erased && frame.doomed && life > 0) {
         const start = pos(erased.at);
         const prefix = frame.text.slice(erased.at - start.character, erased.at);

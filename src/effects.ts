@@ -4,10 +4,12 @@ import { loadImage } from './images';
 import { blockExtent, visualColumn, type Row } from './layout';
 import { burstCss, burstSize, burstSvg, burstTuning, restartable, svgDataUri, type BurstKind, type ColorMode, type Preset, type Shift, type Spread } from './particles';
 
+export type CustomImages = Record<BurstKind, string[]>;
+
 export interface EffectOptions {
   particles: Preset | 'custom' | 'off';
   color: ColorMode;
-  customImages: string[];
+  customImages: CustomImages;
   size: number;
   frequency: number;
   count: number;
@@ -20,7 +22,7 @@ export interface EffectOptions {
 export const DEFAULT_EFFECTS: EffectOptions = {
   particles: 'stars',
   color: 'preset',
-  customImages: [],
+  customImages: { type: [], erase: [], finish: [] },
   size: 1,
   frequency: 14,
   count: 9,
@@ -83,11 +85,10 @@ export class Effects implements vscode.Disposable {
   private shakeTypesFor = 0;
   private shaken?: { editor: vscode.TextEditor; type: vscode.TextEditorDecorationType };
   private shakeTimer?: NodeJS.Timeout;
-  private images: string[] = [];
+  private images: CustomImages = { type: [], erase: [], finish: [] };
   private imagesKey = '';
   private imagesGeneration = 0;
   private seq = 0;
-  private fallbackLogged = false;
 
   constructor(private readonly log: vscode.LogOutputChannel) {}
 
@@ -98,8 +99,7 @@ export class Effects implements vscode.Disposable {
     const key = options.particles === 'custom' ? JSON.stringify(options.customImages) : '';
     if (key !== this.imagesKey) {
       this.imagesKey = key;
-      this.fallbackLogged = false;
-      void this.loadImages(options.particles === 'custom' ? options.customImages : []);
+      void this.loadImages(options.particles === 'custom' ? options.customImages : DEFAULT_EFFECTS.customImages);
     }
   }
 
@@ -124,14 +124,19 @@ export class Effects implements vscode.Disposable {
     }
   }
 
-  burstLifeMs(): number {
-    if (this.reduceMotion || this.options.particles === 'off') return 0;
+  burstLifeMs(kind: BurstKind): number {
+    if (this.reduceMotion || !this.hasPicture(kind)) return 0;
     return this.options.durationMs + BURST_LINGER_MS;
   }
 
   finish(editor: vscode.TextEditor, at: vscode.Position): void {
-    if (this.reduceMotion || !this.options.finishBurst || this.options.particles === 'off') return;
+    if (this.reduceMotion || !this.options.finishBurst || !this.hasPicture('finish')) return;
     this.burst(editor, at, 'finish');
+  }
+
+  private hasPicture(kind: BurstKind): boolean {
+    const p = this.options.particles;
+    return p !== 'off' && (p !== 'custom' || this.images[kind].length > 0);
   }
 
   stop(): void {
@@ -148,22 +153,24 @@ export class Effects implements vscode.Disposable {
     for (const t of this.shakeTypes.splice(0)) t.dispose();
   }
 
-  private async loadImages(entries: string[]): Promise<void> {
+  private async loadImages(sets: CustomImages): Promise<void> {
     const generation = ++this.imagesGeneration;
-    this.images = [];
+    this.images = { type: [], erase: [], finish: [] };
+    const entries = [...new Set([...sets.type, ...sets.erase, ...sets.finish])];
     if (entries.length === 0) return;
     const bases = (vscode.workspace.workspaceFolders ?? []).map((f) => f.uri.fsPath);
-    const loaded: string[] = [];
+    const loaded = new Map<string, string>();
     for (const entry of entries) {
       try {
-        loaded.push(await loadImage(entry, bases, os.homedir()));
+        loaded.set(entry, await loadImage(entry, bases, os.homedir()));
       } catch (err) {
         this.log.warn(vscode.l10n.t('Effect image skipped ({0}): {1}', err instanceof Error ? err.message : String(err), entry));
       }
     }
     if (generation !== this.imagesGeneration) return;
-    this.images = loaded;
-    this.log.info(vscode.l10n.t('Effect images loaded: {0} of {1}', loaded.length, entries.length));
+    const pick = (list: string[]) => list.flatMap((e) => loaded.get(e) ?? []);
+    this.images = { type: pick(sets.type), erase: pick(sets.erase), finish: pick(sets.finish) };
+    this.log.info(vscode.l10n.t('Effect images loaded: {0} of {1}', loaded.size, entries.length));
   }
 
   private lineBurst(editor: vscode.TextEditor, block: LineBlock): boolean {
@@ -179,18 +186,15 @@ export class Effects implements vscode.Disposable {
     return true;
   }
 
-  private picture(kind: BurstKind, spread?: Spread): { uri: string; fit: 'exact' | 'contain' } {
-    const o = this.options;
-    if (o.particles === 'custom' && this.images.length > 0) {
-      const uri = this.images[Math.floor(Math.random() * this.images.length)];
-      return { uri: restartable(uri, ++this.seq), fit: 'contain' };
+  private picture(kind: BurstKind, spread?: Spread): { uri: string; fit: 'exact' | 'contain' } | undefined {
+    const p = this.options.particles;
+    if (p === 'off') return undefined;
+    if (p === 'custom') {
+      const list = this.images[kind];
+      if (list.length === 0) return undefined;
+      return { uri: restartable(list[Math.floor(Math.random() * list.length)], ++this.seq), fit: 'contain' };
     }
-    if (o.particles === 'custom' && !this.fallbackLogged) {
-      this.fallbackLogged = true;
-      this.log.info(vscode.l10n.t('No effect image could be loaded, sparks are used instead.'));
-    }
-    const preset = o.particles === 'custom' || o.particles === 'off' ? 'sparks' : o.particles;
-    return { uri: svgDataUri(burstSvg(kind, preset, this.tuning(), spread)), fit: 'exact' };
+    return { uri: svgDataUri(burstSvg(kind, p, this.tuning(), spread)), fit: 'exact' };
   }
 
   private tuning() {
@@ -198,6 +202,8 @@ export class Effects implements vscode.Disposable {
   }
 
   private burst(editor: vscode.TextEditor, base: vscode.Position, kind: BurstKind, shift?: Shift, spread?: Spread): void {
+    const picture = this.picture(kind, spread);
+    if (!picture) return;
     const tuning = burstTuning(kind, this.tuning());
     const limit = Math.ceil((this.options.frequency * tuning.durationMs) / 1000) + 2;
     while (this.bursts.length >= limit) {
@@ -205,7 +211,7 @@ export class Effects implements vscode.Disposable {
       clearTimeout(old.timer);
       old.type.dispose();
     }
-    const { uri, fit } = this.picture(kind, spread);
+    const { uri, fit } = picture;
     const { w, h } = burstSize(kind, this.options.size, spread);
     const css = burstCss(uri, w, h, this.options.color, fit, shift);
     const afterChar = base.character > 0;

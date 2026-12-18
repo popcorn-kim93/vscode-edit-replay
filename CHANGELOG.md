@@ -1,11 +1,13 @@
 # Changelog
 
-## 0.8.4
+## 0.8.6
 
 - The status bar shows how many edits are waiting while a replay plays (**Replaying · N queued**), not only between replays. Hover over it to see the file being replayed and the waiting files in order.
 - Clicking the queue in the status bar opens it as a list (also **Show Replay Queue** in the Command Palette): play now, pick a file to play next, remove a file, or clear them all.
 - Catch-up, on by default: when edits pile up, replays play faster in three stages, 1.5 times as fast with 3 waiting, twice with 6 and 3 times with 10, then return to normal speed. Each stage's count and speed can be changed in `catchUp.*`.
 - New `maxQueue` setting: the queue limit, 20 by default as before, can be changed, and 0 removes it. When the oldest edits are skipped, the status bar tooltip says how many.
+- Custom particles take a separate image list for typing (`effects.typeImages`), erasing (`effects.eraseImages`) and the finish burst (`effects.finishImages`). Fill in only the ones you want: a situation whose list is empty shows nothing. `effects.customImages` from earlier versions still works for all three while the new lists are empty.
+- The README has a guide to making custom images: where each image is drawn, box sizes, display times, and how animation, transparency and the `syntax` color are handled.
 
 ## 0.7.17
 

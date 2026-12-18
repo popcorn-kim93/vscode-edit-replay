@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.4",
+  "version": "0.8.6",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -55,6 +55,9 @@
         "editReplay.maxFiles",
         "editReplay.maxFileSizeKB",
         "editReplay.effects.customImages",
+        "editReplay.effects.typeImages",
+        "editReplay.effects.eraseImages",
+        "editReplay.effects.finishImages",
         "editReplay.effects.size",
         "editReplay.effects.frequency",
         "editReplay.effects.count",
@@ -278,6 +281,36 @@
           "description": "%config.effects.shakeIntensity%",
           "order": 22
         },
+        "editReplay.effects.typeImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.typeImages%",
+          "order": 23
+        },
+        "editReplay.effects.eraseImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.eraseImages%",
+          "order": 24
+        },
+        "editReplay.effects.finishImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.finishImages%",
+          "order": 25
+        },
         "editReplay.effects.customImages": {
           "type": "array",
           "items": {
@@ -286,33 +319,34 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.effects.customImages%",
-          "order": 23
+          "deprecationMessage": "%config.effects.customImages.deprecated%",
+          "order": 26
         },
         "editReplay.skipSourceControl": {
           "type": "boolean",
           "default": false,
           "description": "%config.skipSourceControl%",
-          "order": 24
+          "order": 27
         },
         "editReplay.skipBulkChanges": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "%config.skipBulkChanges%",
-          "order": 25
+          "order": 28
         },
         "editReplay.maxQueue": {
           "type": "number",
           "default": 20,
           "minimum": 0,
           "description": "%config.maxQueue%",
-          "order": 26
+          "order": 29
         },
         "editReplay.include": {
           "type": "string",
           "default": "**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,inl,ipp,cs,fs,vb,java,kt,kts,scala,groovy,gradle,go,rs,swift,m,mm,dart,py,pyi,rb,php,pl,lua,r,jl,ex,exs,erl,hs,ml,clj,zig,nim,js,jsx,mjs,cjs,ts,tsx,mts,cts,vue,svelte,astro,html,htm,css,scss,sass,less,json,jsonc,yaml,yml,toml,ini,cfg,conf,properties,xml,md,mdx,txt,rst,sh,bash,zsh,fish,ps1,psm1,bat,cmd,sql,graphql,gql,proto,tf,hcl,cmake,mk,hlsl,glsl,usf,ush,shader,cginc,uproject,uplugin}",
           "description": "%config.include%",
-          "order": 27
+          "order": 30
         },
         "editReplay.excludeFolders": {
           "type": "array",
@@ -344,7 +378,7 @@
             ".cache"
           ],
           "description": "%config.excludeFolders%",
-          "order": 28
+          "order": 31
         },
         "editReplay.extraFolders": {
           "type": "array",
@@ -354,7 +388,7 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.extraFolders%",
-          "order": 29
+          "order": 32
         },
         "editReplay.ignoreWorkspaceFolders": {
           "type": "array",
@@ -363,28 +397,28 @@
           },
           "default": [],
           "description": "%config.ignoreWorkspaceFolders%",
-          "order": 30
+          "order": 33
         },
         "editReplay.maxFiles": {
           "type": "number",
           "default": 20000,
           "description": "%config.maxFiles%",
           "minimum": 1,
-          "order": 31
+          "order": 34
         },
         "editReplay.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "%config.maxFileSizeKB%",
           "minimum": 1,
-          "order": 32
+          "order": 35
         },
         "editReplay.debounceMs": {
           "type": "number",
           "default": 250,
           "description": "%config.debounceMs%",
           "minimum": 0,
-          "order": 33
+          "order": 36
         }
       }
     }
