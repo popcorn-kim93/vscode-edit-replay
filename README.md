@@ -83,12 +83,12 @@ Effects are drawn at the replay cursor, in the replay tab, never in the editor y
 
 | Setting | Default | Description |
 |---|---|---|
-| `effects.follow` | false | Bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended |
-| `effects.restart` | false | Each new burst replaces the one on screen and starts from the beginning, instead of overlapping it |
-| `effects.color` | preset | `preset`: green while typing, red while erasing. `syntax`: the syntax color of the code under the replay cursor |
 | `effects.typeImages` | [] | Images for `custom` while code is typed: GIF, PNG, APNG, WebP, SVG or JPEG up to 1 MB each, as absolute, `~/` or workspace-relative paths, https URLs or data URIs. One is picked at random per burst, and GIFs restart each time. Empty: nothing while typing |
 | `effects.eraseImages` | [] | Images for `custom` while code is erased, within a line or as whole lines. Empty: nothing while erasing |
 | `effects.finishImages` | [] | Images for `custom` for the finish burst. Empty: no finish burst |
+| `effects.follow` | false | Bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended |
+| `effects.restart` | false | Each new burst replaces the one on screen and starts from the beginning, instead of overlapping it |
+| `effects.color` | preset | `preset`: green while typing, red while erasing. `syntax`: the syntax color of the code under the replay cursor |
 | `effects.size` | 1 | Size as a multiple of the default |
 | `effects.randomSize` | 0 (off) | Random size range in percent around `effects.size`. 30 means 70% to 130% |
 | `effects.offsetX`, `effects.offsetY` | 0 | Moves every burst this many pixels right and down. Negative values move it left and up |

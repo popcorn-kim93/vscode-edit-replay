@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.11",
+  "version": "0.8.12",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -221,29 +221,70 @@
           "description": "%config.effects.particles%",
           "order": 14
         },
+        "editReplay.effects.typeImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.typeImages%",
+          "order": 15
+        },
+        "editReplay.effects.eraseImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.eraseImages%",
+          "order": 16
+        },
+        "editReplay.effects.finishImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.finishImages%",
+          "order": 17
+        },
+        "editReplay.effects.customImages": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "machine-overridable",
+          "description": "%config.effects.customImages%",
+          "deprecationMessage": "%config.effects.customImages.deprecated%",
+          "order": 18
+        },
         "editReplay.effects.shake": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.shake%",
-          "order": 15
+          "order": 19
         },
         "editReplay.effects.finishBurst": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.finishBurst%",
-          "order": 16
+          "order": 20
         },
         "editReplay.effects.follow": {
           "type": "boolean",
           "default": false,
           "description": "%config.effects.follow%",
-          "order": 17
+          "order": 21
         },
         "editReplay.effects.restart": {
           "type": "boolean",
           "default": false,
           "description": "%config.effects.restart%",
-          "order": 18
+          "order": 22
         },
         "editReplay.effects.color": {
           "type": "string",
@@ -257,108 +298,67 @@
           ],
           "default": "preset",
           "description": "%config.effects.color%",
-          "order": 19
+          "order": 23
         },
         "editReplay.effects.size": {
           "type": "number",
           "default": 1,
           "minimum": 0,
           "description": "%config.effects.size%",
-          "order": 20
+          "order": 24
         },
         "editReplay.effects.randomSize": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "%config.effects.randomSize%",
-          "order": 21
+          "order": 25
         },
         "editReplay.effects.offsetX": {
           "type": "number",
           "default": 0,
           "description": "%config.effects.offsetX%",
-          "order": 22
+          "order": 26
         },
         "editReplay.effects.offsetY": {
           "type": "number",
           "default": 0,
           "description": "%config.effects.offsetY%",
-          "order": 23
+          "order": 27
         },
         "editReplay.effects.randomOffset": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "%config.effects.randomOffset%",
-          "order": 24
+          "order": 28
         },
         "editReplay.effects.count": {
           "type": "integer",
           "default": 9,
           "minimum": 0,
           "description": "%config.effects.count%",
-          "order": 25
+          "order": 29
         },
         "editReplay.effects.frequency": {
           "type": "number",
           "default": 14,
           "minimum": 0,
           "description": "%config.effects.frequency%",
-          "order": 26
+          "order": 30
         },
         "editReplay.effects.duration": {
           "type": "number",
           "default": 700,
           "minimum": 0,
           "description": "%config.effects.duration%",
-          "order": 27
+          "order": 31
         },
         "editReplay.effects.shakeIntensity": {
           "type": "number",
           "default": 2,
           "minimum": 0,
           "description": "%config.effects.shakeIntensity%",
-          "order": 28
-        },
-        "editReplay.effects.typeImages": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "scope": "machine-overridable",
-          "description": "%config.effects.typeImages%",
-          "order": 29
-        },
-        "editReplay.effects.eraseImages": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "scope": "machine-overridable",
-          "description": "%config.effects.eraseImages%",
-          "order": 30
-        },
-        "editReplay.effects.finishImages": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "scope": "machine-overridable",
-          "description": "%config.effects.finishImages%",
-          "order": 31
-        },
-        "editReplay.effects.customImages": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "scope": "machine-overridable",
-          "description": "%config.effects.customImages%",
-          "deprecationMessage": "%config.effects.customImages.deprecated%",
           "order": 32
         },
         "editReplay.skipSourceControl": {
