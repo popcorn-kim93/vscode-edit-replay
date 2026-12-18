@@ -236,6 +236,7 @@ class Replayer implements vscode.Disposable {
   private readonly effects = new Effects(this.log);
   private current?: Token;
   private playing = false;
+  private playingUri?: vscode.Uri;
   private force = false;
   private lastActivity = 0;
   private pumpTimer?: NodeJS.Timeout;
@@ -667,11 +668,13 @@ class Replayer implements vscode.Disposable {
 
     const item = this.queue.shift()!;
     this.playing = true;
+    this.playingUri = item.uri;
     this.updateStatus();
     this.play(item)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))
       .finally(() => {
         this.playing = false;
+        this.playingUri = undefined;
         this.current = undefined;
         if (this.queue.length === 0) this.force = false;
         this.pump();
@@ -922,19 +925,31 @@ class Replayer implements vscode.Disposable {
     main.show();
 
     const q = this.queueItem;
+    const waiting = this.queue.length;
     if (this.playing) {
-      q.text = `$(debug-stop) ${vscode.l10n.t('Replaying')}`;
-      q.tooltip = vscode.l10n.t('Click to stop the replay and clear the queue');
+      q.text = waiting > 0
+        ? `$(debug-stop) ${vscode.l10n.t('Replaying · {0} queued', waiting)}`
+        : `$(debug-stop) ${vscode.l10n.t('Replaying')}`;
+      const head = this.playingUri ? [vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri))] : [];
+      q.tooltip = [...head, ...this.queueLines(), vscode.l10n.t('Click to stop the replay and clear the queue')].join('\n');
       q.command = `${SECTION}.skip`;
       q.show();
-    } else if (this.enabled && this.queue.length > 0) {
-      q.text = `$(play) ${vscode.l10n.t('{0} queued', this.queue.length)}`;
-      q.tooltip = vscode.l10n.t('Plays when you stop typing. Click to play now');
+    } else if (this.enabled && waiting > 0) {
+      q.text = `$(play) ${vscode.l10n.t('{0} queued', waiting)}`;
+      q.tooltip = [...this.queueLines(), vscode.l10n.t('Plays when you stop typing. Click to play now')].join('\n');
       q.command = `${SECTION}.playNow`;
       q.show();
     } else {
       q.hide();
     }
+  }
+
+  private queueLines(): string[] {
+    if (this.queue.length === 0) return [];
+    return [
+      vscode.l10n.t('{0} queued:', this.queue.length),
+      ...this.queue.map((p, i) => `${i + 1}. ${vscode.workspace.asRelativePath(p.uri)}`),
+    ];
   }
 }
 

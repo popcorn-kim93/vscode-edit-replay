@@ -27,7 +27,7 @@ Anyway, thanks, and have fun with it!
 
 1. Install the extension. It starts working right away.
 2. Let your AI agent, or any other tool, edit files in the open workspace.
-3. Watch the replay. If you are typing, the status bar shows **N queued**. Click it to play immediately.
+3. Watch the replay. If you are typing, the status bar shows **N queued**. Click it to play immediately. While a replay plays, it shows **Replaying · N queued**; hover over it to see the waiting files in order.
 
 Commands (Command Palette, `Edit Replay:`):
 
@@ -152,7 +152,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 
 - **켜고 끄기**: 상태 표시줄의 **수정 재생** 버튼을 누르거나 `Ctrl+Alt+R`을 누릅니다.
 - **재생 방식**: 읽기 전용 재생 탭에서 진행하고, 키보드 포커스는 옮기지 않습니다. 지울 부분은 빨갛게 표시한 뒤 한 줄씩 지우고, 새 코드는 초록색으로 한 글자씩 씁니다.
-- **입력 중일 때**: 들어온 수정은 대기열에 쌓였다가 입력을 멈추면 재생합니다. 재생 중에 키를 누르면 바로 멈춥니다.
+- **입력 중일 때**: 들어온 수정은 대기열에 쌓였다가 입력을 멈추면 재생합니다. 쌓인 건수는 상태 표시줄에 **대기 N건**(재생 중에는 **재생 중 · 대기 N건**)으로 보이고, 마우스를 올리면 대기 중인 파일을 순서대로 보여 줍니다. 재생 중에 키를 누르면 바로 멈춥니다.
 - **작업 영역 밖 폴더**: 프로젝트 옆의 공용 소스처럼 작업 영역에 없는 폴더도 감시하려면 `editReplay.extraFolders`에 절대 경로나 작업 영역 폴더 기준 상대 경로(예: `../shared`)를 넣습니다.
 - **필터**: 기본은 외부 변경을 전부 재생합니다. 소스 컨트롤 업데이트(Git, SVN, Mercurial, Plastic SCM, Perforce)를 거르려면 `editReplay.skipSourceControl`을 켜고, 여러 파일이 한꺼번에 바뀌는 변경을 거르려면 `editReplay.skipBulkChanges`를 10 정도로 둡니다.
 - **이펙트**: 파티클 추가! 어디서 본 듯한(Power Mode) 이펙트도 넣었습니다. `editReplay.effects.particles`(sparks, pixels, stars, confetti, fire, custom), `editReplay.effects.shake`, `editReplay.effects.finishBurst`로 재생 커서의 파티클, 흔들림, 마무리 폭죽을 켤 수 있습니다. 파티클은 터진 자리에 남고, 줄이 통째로 지워지면 그 줄 위에서 줄 길이만큼 크게 터집니다. `effects.color`를 `syntax`로 두면 타이핑 중인 코드의 구문 색으로 나오고, `custom`은 `effects.customImages`에 넣은 내 이미지(GIF 등)를 씁니다. 크기·빈도·입자 수·지속 시간·흔들림 폭도 조절할 수 있습니다. 기본값은 stars 파티클·흔들림·마무리 폭죽이 켜져 있고, 파티클을 off로 두면 마무리 폭죽도 같이 꺼집니다. 내가 입력 중인 에디터에는 그리지 않습니다.

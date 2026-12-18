@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.0
+
+- The status bar shows how many edits are waiting while a replay plays (**Replaying · N queued**), not only between replays. Hover over it to see the file being replayed and the waiting files in order.
+
 ## 0.7.17
 
 - `openBeside` is now off by default: a file that is not on screen replays in the editor group you are using, without splitting the editor. Turn it on to keep replays in another group.
