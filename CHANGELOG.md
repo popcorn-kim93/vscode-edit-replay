@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.15
+
+- Settings are listed by importance in the Settings editor: speed first, then where replays open, effects, filters, the watched files, and timing details last.
+
 ## 0.7.14
 
 - Replay effects, on by default with `stars` particles, shake and the finish burst. They are drawn at the replay cursor, never in the editor you are typing in, and they stay off while `workbench.reduceMotion` is on.

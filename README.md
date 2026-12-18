@@ -42,16 +42,10 @@ Commands (Command Palette, `Edit Replay:`):
 
 | Setting | Default | Description |
 |---|---|---|
-| `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
-| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, … | Folders with these names are not watched |
-| `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
-| `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
-| `editReplay.maxFiles` | 20000 | Limit for the startup snapshot |
-| `editReplay.maxFileSizeKB` | 1024 | Larger files are not watched |
-| `editReplay.idleMs` | 3000 | Pause after your last keystroke before a replay starts |
 | `editReplay.charsPerSecond` | 50 | Typing speed |
 | `editReplay.deleteLinesPerSecond` | 6 | Deletion speed for multi-line deletes |
 | `editReplay.maxDurationMs` | 8000 | Longest replay of one file, typing and deleting together. Large edits are sped up. 0 means no limit |
+| `editReplay.idleMs` | 3000 | Pause after your last keystroke before a replay starts |
 | `editReplay.openBeside` | true | Replay files that are not on screen in another group, never over the editor you are using. Files already on screen replay in place |
 | `editReplay.effects.particles` | stars | Particles from the replay cursor: `off`, `sparks`, `pixels`, `stars`, `confetti`, `fire` or `custom` |
 | `editReplay.effects.shake` | true | Shake the text of the replay tab a little while it is typed and erased |
@@ -60,6 +54,12 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so turn off `openBeside` with it |
 | `editReplay.skipSourceControl` | false | Skip changes made by source control operations (Git, SVN, Mercurial, Plastic SCM, Perforce) |
 | `editReplay.skipBulkChanges` | 0 (off) | Skip every change when this many files or more change within 2 seconds |
+| `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
+| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, … | Folders with these names are not watched |
+| `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
+| `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
+| `editReplay.maxFiles` | 20000 | Limit for the startup snapshot |
+| `editReplay.maxFileSizeKB` | 1024 | Larger files are not watched |
 | `editReplay.debounceMs` | 250 | Change notifications for one file within this time are merged |
 
 ### Effects
