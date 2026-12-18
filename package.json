@@ -86,6 +86,11 @@
         "category": "Edit Replay"
       },
       {
+        "command": "editReplay.showQueue",
+        "title": "%command.showQueue%",
+        "category": "Edit Replay"
+      },
+      {
         "command": "editReplay.rebuildCache",
         "title": "%command.rebuildCache%",
         "category": "Edit Replay"
@@ -140,6 +145,12 @@
           "minimum": 0,
           "order": 6
         },
+        "editReplay.catchUp": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.catchUp%",
+          "order": 7
+        },
         "editReplay.effects.particles": {
           "type": "string",
           "enum": [
@@ -162,19 +173,19 @@
           ],
           "default": "stars",
           "description": "%config.effects.particles%",
-          "order": 7
+          "order": 8
         },
         "editReplay.effects.shake": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.shake%",
-          "order": 8
+          "order": 9
         },
         "editReplay.effects.finishBurst": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.finishBurst%",
-          "order": 9
+          "order": 10
         },
         "editReplay.effects.color": {
           "type": "string",
@@ -188,42 +199,42 @@
           ],
           "default": "preset",
           "description": "%config.effects.color%",
-          "order": 10
+          "order": 11
         },
         "editReplay.effects.size": {
           "type": "number",
           "default": 1,
           "minimum": 0,
           "description": "%config.effects.size%",
-          "order": 11
+          "order": 12
         },
         "editReplay.effects.count": {
           "type": "integer",
           "default": 9,
           "minimum": 0,
           "description": "%config.effects.count%",
-          "order": 12
+          "order": 13
         },
         "editReplay.effects.frequency": {
           "type": "number",
           "default": 14,
           "minimum": 0,
           "description": "%config.effects.frequency%",
-          "order": 13
+          "order": 14
         },
         "editReplay.effects.duration": {
           "type": "number",
           "default": 700,
           "minimum": 0,
           "description": "%config.effects.duration%",
-          "order": 14
+          "order": 15
         },
         "editReplay.effects.shakeIntensity": {
           "type": "number",
           "default": 2,
           "minimum": 0,
           "description": "%config.effects.shakeIntensity%",
-          "order": 15
+          "order": 16
         },
         "editReplay.effects.customImages": {
           "type": "array",
@@ -233,26 +244,33 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.effects.customImages%",
-          "order": 16
+          "order": 17
         },
         "editReplay.skipSourceControl": {
           "type": "boolean",
           "default": false,
           "description": "%config.skipSourceControl%",
-          "order": 17
+          "order": 18
         },
         "editReplay.skipBulkChanges": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "%config.skipBulkChanges%",
-          "order": 18
+          "order": 19
+        },
+        "editReplay.maxQueue": {
+          "type": "number",
+          "default": 20,
+          "minimum": 0,
+          "description": "%config.maxQueue%",
+          "order": 20
         },
         "editReplay.include": {
           "type": "string",
           "default": "**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,inl,ipp,cs,fs,vb,java,kt,kts,scala,groovy,gradle,go,rs,swift,m,mm,dart,py,pyi,rb,php,pl,lua,r,jl,ex,exs,erl,hs,ml,clj,zig,nim,js,jsx,mjs,cjs,ts,tsx,mts,cts,vue,svelte,astro,html,htm,css,scss,sass,less,json,jsonc,yaml,yml,toml,ini,cfg,conf,properties,xml,md,mdx,txt,rst,sh,bash,zsh,fish,ps1,psm1,bat,cmd,sql,graphql,gql,proto,tf,hcl,cmake,mk,hlsl,glsl,usf,ush,shader,cginc,uproject,uplugin}",
           "description": "%config.include%",
-          "order": 19
+          "order": 21
         },
         "editReplay.excludeFolders": {
           "type": "array",
@@ -284,7 +302,7 @@
             ".cache"
           ],
           "description": "%config.excludeFolders%",
-          "order": 20
+          "order": 22
         },
         "editReplay.extraFolders": {
           "type": "array",
@@ -294,7 +312,7 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.extraFolders%",
-          "order": 21
+          "order": 23
         },
         "editReplay.ignoreWorkspaceFolders": {
           "type": "array",
@@ -303,28 +321,28 @@
           },
           "default": [],
           "description": "%config.ignoreWorkspaceFolders%",
-          "order": 22
+          "order": 24
         },
         "editReplay.maxFiles": {
           "type": "number",
           "default": 20000,
           "description": "%config.maxFiles%",
           "minimum": 1,
-          "order": 23
+          "order": 25
         },
         "editReplay.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "%config.maxFileSizeKB%",
           "minimum": 1,
-          "order": 24
+          "order": 26
         },
         "editReplay.debounceMs": {
           "type": "number",
           "default": 250,
           "description": "%config.debounceMs%",
           "minimum": 0,
-          "order": 25
+          "order": 27
         }
       }
     }

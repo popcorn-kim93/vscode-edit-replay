@@ -3,6 +3,7 @@
   "command.toggle": "Turn On/Off",
   "command.playNow": "Play Queued Edits Now",
   "command.skip": "Stop Replay and Clear Queue",
+  "command.showQueue": "Show Replay Queue",
   "command.rebuildCache": "Rebuild File Snapshot",
   "config.include": "Glob pattern, relative to each watched folder, of the files to watch.",
   "config.excludeFolders": "Files under folders with these names are not watched (matched against every folder in the path below the watched folder, case-insensitive).",
@@ -11,6 +12,7 @@
   "config.maxFiles": "Maximum number of files read into the startup snapshot. Files beyond the limit are replayed from their second change.",
   "config.maxFileSizeKB": "Files larger than this are not watched.",
   "config.idleMs": "Edits are replayed only after this many milliseconds without keyboard input. Edits that arrive earlier wait in a queue.",
+  "config.catchUp": "When edits pile up, replay faster to catch up: 1.5 times as fast with 2 waiting, twice with 3, 3 times with 5, and so on. Back to normal speed once the queue is short.",
   "config.charsPerSecond": "Typing speed in characters per second, not counting whitespace. Erasing inside a line runs at twice this speed.",
   "config.deleteLinesPerSecond": "Lines erased per second when several lines are deleted.",
   "config.maxDurationMs": "Longest replay of one file in milliseconds, typing and deleting together. Large edits are sped up to fit. 0 means no limit: every edit plays at the speeds set above, however long it takes.",
@@ -38,5 +40,6 @@
   "config.effects.finishBurst": "A larger burst where the change ends when a replay finishes, in the particle style. Only while Effects: Particles is not off, and not while workbench.reduceMotion is on.",
   "config.skipSourceControl": "Skip changes made by source control operations such as checkout, pull, update, sync, merge or reset. Git, SVN, Mercurial and Plastic SCM are detected from their metadata changing at the same time. Perforce is detected from the changed file being read-only, as files are after a sync, unless the workspace uses \"allwrite\". Discarding changes (revert, restore) is not detected. Replays start about 2 seconds later while this or \"skipBulkChanges\" is on.",
   "config.skipBulkChanges": "Skip every change when this many different files or more change within 2 seconds, for example updates, formatters or code generators. 0 turns this off. Replays start about 2 seconds later while this is on.",
+  "config.maxQueue": "Most edits that can wait in the queue. When more arrive, the oldest ones are skipped and the status bar tooltip says how many. 0 means no limit.",
   "config.debounceMs": "Change notifications for the same file within this many milliseconds are handled together."
 }

@@ -298,6 +298,20 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
 }
 
 {
+  const oldBody = Array.from({ length: 30 }, (_, i) => `old line ${i}`).join('\n') + '\n';
+  const body = Array.from({ length: 40 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
+  const total = (p: Pace) => playAll(oldBody, body, p).reduce((n, f) => n + f.delayMs, 0);
+  for (const max of [0, 2000]) {
+    const normal = total({ ...pace, maxDurationMs: max });
+    const fast = total({ ...pace, maxDurationMs: max, speed: 3 });
+    const frames = playAll(oldBody, body, { ...pace, maxDurationMs: max, speed: 3 });
+    assert.equal(frames[frames.length - 1].text, body);
+    assert.ok(fast <= normal / 3 + 100 && fast >= normal / 3 - 100, `3배속 (제한 ${max}): ${fast.toFixed(0)}ms / 보통 ${normal.toFixed(0)}ms`);
+  }
+  console.log('ok  대기열 따라잡기 speed 3 = 3배 빠름 (제한 있음·없음 모두)');
+}
+
+{
   const body = Array.from({ length: 60 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
   const frames = playAll('a\nb\n', body, { ...pace, maxDurationMs: 1 });
   const ms = frames.reduce((n, f) => n + f.delayMs, 0);

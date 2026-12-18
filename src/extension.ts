@@ -16,7 +16,6 @@ const SECTION = 'editReplay';
 const REPLAY_SCHEME = 'edit-replay';
 const ENABLED_KEY = 'enabled';
 const SELF_SAVE_WINDOW_MS = 3000;
-const MAX_QUEUE = 20;
 const PRELOAD_CONCURRENCY = 32;
 const FRAME_WAIT_MS = 500;
 const HOLD_MS = 1200;
@@ -39,6 +38,8 @@ interface Settings {
   moveCursor: boolean;
   skipSourceControl: boolean;
   skipBulkChanges: number;
+  maxQueue: number;
+  catchUp: boolean;
   debounceMs: number;
   effects: EffectOptions;
 }
@@ -59,6 +60,11 @@ interface Pending {
 
 interface Token {
   cancelled: boolean;
+}
+
+interface QueuePickItem extends vscode.QuickPickItem {
+  action?: 'playNow' | 'next' | 'clear' | 'stop';
+  key?: string;
 }
 
 interface Decorations {
@@ -85,6 +91,8 @@ function readSettings(): Settings {
     moveCursor: c.get<boolean>('moveCursor', false),
     skipSourceControl: c.get<boolean>('skipSourceControl', false),
     skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),
+    maxQueue: Math.max(0, Math.floor(Number(c.get<number>('maxQueue', 20))) || 0),
+    catchUp: c.get<boolean>('catchUp', true),
     debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
     effects: readEffects(c),
   };
@@ -237,6 +245,9 @@ class Replayer implements vscode.Disposable {
   private current?: Token;
   private playing = false;
   private playingUri?: vscode.Uri;
+  private playingSpeed = 1;
+  private dropped = 0;
+  private queuePick?: vscode.QuickPick<QueuePickItem>;
   private force = false;
   private lastActivity = 0;
   private pumpTimer?: NodeJS.Timeout;
@@ -256,6 +267,7 @@ class Replayer implements vscode.Disposable {
       vscode.commands.registerCommand(`${SECTION}.toggle`, () => this.toggle()),
       vscode.commands.registerCommand(`${SECTION}.playNow`, () => this.playNow()),
       vscode.commands.registerCommand(`${SECTION}.skip`, () => this.skip()),
+      vscode.commands.registerCommand(`${SECTION}.showQueue`, () => this.showQueue()),
       vscode.commands.registerCommand(`${SECTION}.rebuildCache`, () => this.rebuild()),
       vscode.workspace.onWillSaveTextDocument((e) => this.rememberSave(e.document.uri)),
       vscode.workspace.onDidSaveTextDocument((d) => this.rememberSave(d.uri)),
@@ -314,8 +326,43 @@ class Replayer implements vscode.Disposable {
   private skip(): void {
     this.queue = [];
     this.force = false;
+    this.dropped = 0;
     this.cancelCurrent();
     this.updateStatus();
+  }
+
+  private clearQueue(): void {
+    this.queue = [];
+    this.force = false;
+    this.dropped = 0;
+    this.updateStatus();
+  }
+
+  private removeQueued(key: string): void {
+    this.queue = this.queue.filter((p) => p.key !== key);
+    if (this.queue.length === 0) this.force = false;
+    this.updateStatus();
+  }
+
+  private playNext(key: string): void {
+    const i = this.queue.findIndex((p) => p.key === key);
+    if (i < 0) return;
+    this.queue.unshift(...this.queue.splice(i, 1));
+    this.playNow();
+  }
+
+  private trimQueue(): void {
+    const max = this.settings.maxQueue;
+    while (max > 0 && this.queue.length > max) {
+      const dropped = this.queue.shift()!;
+      this.dropped++;
+      this.log.info(vscode.l10n.t('Queue full, dropped: {0}', dropped.uri.fsPath));
+    }
+  }
+
+  private catchUpSpeed(): number {
+    const waiting = this.queue.length;
+    return this.settings.catchUp && waiting > 1 ? 1 + (waiting - 1) / 2 : 1;
   }
 
   private cancelCurrent(): void {
@@ -328,6 +375,10 @@ class Replayer implements vscode.Disposable {
     this.applyEffects();
     if (scopeChanged(prev, this.settings)) void this.rebuild();
     else if (prev.skipSourceControl !== this.settings.skipSourceControl) void this.refreshSourceControlWatchers();
+    if (prev.maxQueue !== this.settings.maxQueue) {
+      this.trimQueue();
+      this.updateStatus();
+    }
   }
 
   private applyEffects(): void {
@@ -635,10 +686,7 @@ class Replayer implements vscode.Disposable {
       const item: Pending = { uri, key, oldText, newText, at };
       if (this.filtersOn() && this.dropFiltered(item)) return;
       this.queue.push(item);
-      if (this.queue.length > MAX_QUEUE) {
-        const dropped = this.queue.shift()!;
-        this.log.info(vscode.l10n.t('Queue full, dropped: {0}', dropped.uri.fsPath));
-      }
+      this.trimQueue();
     }
     this.log.info(vscode.l10n.t('Change detected: {0}', uri.fsPath));
     this.pump();
@@ -669,12 +717,14 @@ class Replayer implements vscode.Disposable {
     const item = this.queue.shift()!;
     this.playing = true;
     this.playingUri = item.uri;
+    this.playingSpeed = this.catchUpSpeed();
     this.updateStatus();
     this.play(item)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))
       .finally(() => {
         this.playing = false;
         this.playingUri = undefined;
+        this.playingSpeed = 1;
         this.current = undefined;
         if (this.queue.length === 0) this.force = false;
         this.pump();
@@ -711,6 +761,7 @@ class Replayer implements vscode.Disposable {
       deleteLinesPerSecond: this.settings.deleteLinesPerSecond,
       maxDurationMs: this.settings.maxDurationMs,
       minFrameMs: 30 + Math.floor(text.length / 20000) * 10,
+      speed: this.playingSpeed,
     };
   }
 
@@ -901,12 +952,12 @@ class Replayer implements vscode.Disposable {
       return new vscode.Range(s.line, s.character, e.line, e.character);
     });
     editor.setDecorations(this.deco.typed, ranges);
-    await sleep(HOLD_MS);
+    await sleep(HOLD_MS / this.playingSpeed);
     editor.setDecorations(this.deco.typed, []);
     for (const fade of this.deco.fades) {
       if (token.cancelled || editor.document.isClosed) return;
       editor.setDecorations(fade, ranges);
-      await sleep(FADE_STEP_MS);
+      await sleep(FADE_STEP_MS / this.playingSpeed);
       editor.setDecorations(fade, []);
     }
   }
@@ -930,26 +981,103 @@ class Replayer implements vscode.Disposable {
       q.text = waiting > 0
         ? `$(debug-stop) ${vscode.l10n.t('Replaying · {0} queued', waiting)}`
         : `$(debug-stop) ${vscode.l10n.t('Replaying')}`;
-      const head = this.playingUri ? [vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri))] : [];
-      q.tooltip = [...head, ...this.queueLines(), vscode.l10n.t('Click to stop the replay and clear the queue')].join('\n');
-      q.command = `${SECTION}.skip`;
+      const lines: string[] = [];
+      if (this.playingUri) lines.push(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri)));
+      if (this.playingSpeed > 1) lines.push(vscode.l10n.t('Catching up: {0}x faster', Math.round(this.playingSpeed * 10) / 10));
+      lines.push(...this.queueLines());
+      lines.push(waiting > 0 ? vscode.l10n.t('Click to open the queue') : vscode.l10n.t('Click to stop the replay and clear the queue'));
+      q.tooltip = lines.join('\n');
+      q.command = waiting > 0 ? `${SECTION}.showQueue` : `${SECTION}.skip`;
       q.show();
     } else if (this.enabled && waiting > 0) {
       q.text = `$(play) ${vscode.l10n.t('{0} queued', waiting)}`;
-      q.tooltip = [...this.queueLines(), vscode.l10n.t('Plays when you stop typing. Click to play now')].join('\n');
-      q.command = `${SECTION}.playNow`;
+      q.tooltip = [...this.queueLines(), vscode.l10n.t('Plays when you stop typing. Click to open the queue')].join('\n');
+      q.command = `${SECTION}.showQueue`;
       q.show();
     } else {
       q.hide();
+      this.dropped = 0;
     }
+    this.refreshQueuePick();
   }
 
   private queueLines(): string[] {
-    if (this.queue.length === 0) return [];
-    return [
-      vscode.l10n.t('{0} queued:', this.queue.length),
-      ...this.queue.map((p, i) => `${i + 1}. ${vscode.workspace.asRelativePath(p.uri)}`),
-    ];
+    const lines: string[] = [];
+    if (this.queue.length > 0) {
+      lines.push(vscode.l10n.t('{0} queued:', this.queue.length));
+      lines.push(...this.queue.map((p, i) => `${i + 1}. ${vscode.workspace.asRelativePath(p.uri)}`));
+    }
+    if (this.dropped > 0) lines.push(vscode.l10n.t('Queue full: skipped the {0} oldest (editReplay.maxQueue)', this.dropped));
+    return lines;
+  }
+
+  private showQueue(): void {
+    if (this.queuePick) {
+      this.queuePick.show();
+      return;
+    }
+    const pick = vscode.window.createQuickPick<QueuePickItem>();
+    pick.title = vscode.l10n.t('Edit Replay queue');
+    pick.placeholder = vscode.l10n.t('Pick a file to play it next');
+    pick.matchOnDescription = true;
+    this.queuePick = pick;
+    pick.onDidAccept(() => {
+      const item = pick.selectedItems[0];
+      pick.hide();
+      if (item) this.runQueueAction(item);
+    });
+    pick.onDidTriggerItemButton((e) => {
+      if (e.item.key) this.removeQueued(e.item.key);
+    });
+    pick.onDidHide(() => {
+      pick.dispose();
+      if (this.queuePick === pick) this.queuePick = undefined;
+    });
+    this.refreshQueuePick();
+    pick.show();
+  }
+
+  private refreshQueuePick(): void {
+    const pick = this.queuePick;
+    if (!pick) return;
+    const id = (i: QueuePickItem) => i.key ?? i.action;
+    const activeId = pick.activeItems[0] ? id(pick.activeItems[0]) : undefined;
+    const separator = (label: string): QueuePickItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
+    const items: QueuePickItem[] = [];
+    if (!this.playing && this.queue.length > 0) items.push({ label: `$(play) ${vscode.l10n.t('Play now')}`, action: 'playNow' });
+    if (this.playing && this.playingUri) items.push(separator(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri))));
+    if (this.queue.length > 0) {
+      items.push(separator(vscode.l10n.t('{0} queued', this.queue.length)));
+      const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('close'), tooltip: vscode.l10n.t('Remove from the queue') };
+      this.queue.forEach((p, i) => {
+        const rel = vscode.workspace.asRelativePath(p.uri);
+        const cut = Math.max(rel.lastIndexOf('/'), rel.lastIndexOf('\\'));
+        items.push({
+          label: `${i + 1}. ${rel.slice(cut + 1)}`,
+          description: cut >= 0 ? rel.slice(0, cut) : undefined,
+          action: 'next',
+          key: p.key,
+          buttons: [remove],
+        });
+      });
+    }
+    if (!items.some((i) => i.action) && !this.playing) {
+      pick.hide();
+      return;
+    }
+    items.push(separator(''));
+    if (this.queue.length > 0) items.push({ label: `$(clear-all) ${vscode.l10n.t('Clear the queue')}`, action: 'clear' });
+    if (this.playing) items.push({ label: `$(debug-stop) ${vscode.l10n.t('Stop the replay and clear the queue')}`, action: 'stop' });
+    pick.items = items;
+    const keep = activeId === undefined ? undefined : items.find((i) => i.action && id(i) === activeId);
+    if (keep) pick.activeItems = [keep];
+  }
+
+  private runQueueAction(item: QueuePickItem): void {
+    if (item.action === 'playNow') this.playNow();
+    else if (item.action === 'next' && item.key) this.playNext(item.key);
+    else if (item.action === 'clear') this.clearQueue();
+    else if (item.action === 'stop') this.skip();
   }
 }
 

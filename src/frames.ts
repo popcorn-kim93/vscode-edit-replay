@@ -21,6 +21,7 @@ export interface Pace {
   deleteLinesPerSecond: number;
   maxDurationMs: number;
   minFrameMs: number;
+  speed?: number;
 }
 
 const DELETE_HIGHLIGHT_MS = 600;
@@ -54,7 +55,7 @@ export function estimateMs(newText: string, segs: Segment[], pace: Pace): number
 }
 
 export function* buildFrames(oldText: string, newText: string, segs: Segment[], pace: Pace): Generator<Frame> {
-  const scale = pace.maxDurationMs > 0 ? Math.max(1, estimateMs(newText, segs, pace) / pace.maxDurationMs) : 1;
+  const scale = (pace.maxDurationMs > 0 ? Math.max(1, estimateMs(newText, segs, pace) / pace.maxDurationMs) : 1) * (pace.speed ?? 1);
   const cps = pace.charsPerSecond * scale;
   const lps = pace.deleteLinesPerSecond * scale;
   const highlightMs = DELETE_HIGHLIGHT_MS / scale;
