@@ -1,6 +1,6 @@
 import { strict as assert } from 'assert';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
-import { buildFrames, estimateMs, type Frame, type Pace } from '../src/frames';
+import { buildFrames, catchUpSpeed, estimateMs, type Frame, type Pace } from '../src/frames';
 import { decodeKnown } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from '../src/folders';
@@ -309,6 +309,16 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
     assert.ok(fast <= normal / 3 + 100 && fast >= normal / 3 - 100, `3배속 (제한 ${max}): ${fast.toFixed(0)}ms / 보통 ${normal.toFixed(0)}ms`);
   }
   console.log('ok  대기열 따라잡기 speed 3 = 3배 빠름 (제한 있음·없음 모두)');
+}
+
+{
+  const stages = [{ queued: 3, speed: 1.5 }, { queued: 6, speed: 2 }, { queued: 10, speed: 3 }];
+  const at = (n: number, s = stages) => catchUpSpeed(n, s);
+  assert.deepEqual([0, 2, 3, 5, 6, 9, 10, 50].map((n) => at(n)), [1, 1, 1.5, 1.5, 2, 2, 3, 3]);
+  assert.equal(at(7, [{ queued: 0, speed: 9 }, { queued: 6, speed: 2 }]), 2);
+  assert.equal(at(12, [{ queued: 10, speed: 3 }, { queued: 3, speed: 1.5 }]), 3);
+  assert.equal(at(99, []), 1);
+  console.log('ok  따라잡기 3단계 (단계 건수 0 = 끔, 순서 무관, 꺼짐 = 1배)');
 }
 
 {

@@ -1,10 +1,10 @@
 # Changelog
 
-## 0.8.0
+## 0.8.4
 
 - The status bar shows how many edits are waiting while a replay plays (**Replaying · N queued**), not only between replays. Hover over it to see the file being replayed and the waiting files in order.
 - Clicking the queue in the status bar opens it as a list (also **Show Replay Queue** in the Command Palette): play now, pick a file to play next, remove a file, or clear them all.
-- New `catchUp` setting, on by default: when edits pile up, replays play faster to catch up (1.5 times as fast with 2 waiting, twice with 3, 3 times with 5), then return to normal speed.
+- Catch-up, on by default: when edits pile up, replays play faster in three stages, 1.5 times as fast with 3 waiting, twice with 6 and 3 times with 10, then return to normal speed. Each stage's count and speed can be changed in `catchUp.*`.
 - New `maxQueue` setting: the queue limit, 20 by default as before, can be changed, and 0 removes it. When the oldest edits are skipped, the status bar tooltip says how many.
 
 ## 0.7.17

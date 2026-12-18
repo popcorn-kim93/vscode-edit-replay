@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
-import { buildFrames, type Frame, type Pace } from './frames';
+import { buildFrames, catchUpSpeed, type CatchUpStage, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from './folders';
@@ -39,7 +39,7 @@ interface Settings {
   skipSourceControl: boolean;
   skipBulkChanges: number;
   maxQueue: number;
-  catchUp: boolean;
+  catchUp: CatchUpStage[];
   debounceMs: number;
   effects: EffectOptions;
 }
@@ -92,10 +92,19 @@ function readSettings(): Settings {
     skipSourceControl: c.get<boolean>('skipSourceControl', false),
     skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),
     maxQueue: Math.max(0, Math.floor(Number(c.get<number>('maxQueue', 20))) || 0),
-    catchUp: c.get<boolean>('catchUp', true),
+    catchUp: readCatchUp(c),
     debounceMs: Math.max(0, c.get<number>('debounceMs', 250)),
     effects: readEffects(c),
   };
+}
+
+function readCatchUp(c: vscode.WorkspaceConfiguration): CatchUpStage[] {
+  if (!c.get<boolean>('catchUp.enabled', true)) return [];
+  const defaults: Array<[number, number]> = [[3, 1.5], [6, 2], [10, 3]];
+  return defaults.map(([queued, speed], i) => ({
+    queued: Math.floor(Number(c.get<number>(`catchUp.stage${i + 1}Queued`, queued))) || 0,
+    speed: Math.max(1, Number(c.get<number>(`catchUp.stage${i + 1}Speed`, speed)) || 1),
+  }));
 }
 
 function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
@@ -360,10 +369,6 @@ class Replayer implements vscode.Disposable {
     }
   }
 
-  private catchUpSpeed(): number {
-    const waiting = this.queue.length;
-    return this.settings.catchUp && waiting > 1 ? 1 + (waiting - 1) / 2 : 1;
-  }
 
   private cancelCurrent(): void {
     if (this.current) this.current.cancelled = true;
@@ -717,7 +722,7 @@ class Replayer implements vscode.Disposable {
     const item = this.queue.shift()!;
     this.playing = true;
     this.playingUri = item.uri;
-    this.playingSpeed = this.catchUpSpeed();
+    this.playingSpeed = catchUpSpeed(this.queue.length, this.settings.catchUp);
     this.updateStatus();
     this.play(item)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))

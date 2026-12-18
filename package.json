@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.0",
+  "version": "0.8.4",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -145,11 +145,53 @@
           "minimum": 0,
           "order": 6
         },
-        "editReplay.catchUp": {
+        "editReplay.catchUp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "%config.catchUp%",
+          "description": "%config.catchUp.enabled%",
           "order": 7
+        },
+        "editReplay.catchUp.stage1Queued": {
+          "type": "number",
+          "default": 3,
+          "minimum": 0,
+          "description": "%config.catchUp.stage1Queued%",
+          "order": 8
+        },
+        "editReplay.catchUp.stage1Speed": {
+          "type": "number",
+          "default": 1.5,
+          "minimum": 1,
+          "description": "%config.catchUp.stage1Speed%",
+          "order": 9
+        },
+        "editReplay.catchUp.stage2Queued": {
+          "type": "number",
+          "default": 6,
+          "minimum": 0,
+          "description": "%config.catchUp.stage2Queued%",
+          "order": 10
+        },
+        "editReplay.catchUp.stage2Speed": {
+          "type": "number",
+          "default": 2,
+          "minimum": 1,
+          "description": "%config.catchUp.stage2Speed%",
+          "order": 11
+        },
+        "editReplay.catchUp.stage3Queued": {
+          "type": "number",
+          "default": 10,
+          "minimum": 0,
+          "description": "%config.catchUp.stage3Queued%",
+          "order": 12
+        },
+        "editReplay.catchUp.stage3Speed": {
+          "type": "number",
+          "default": 3,
+          "minimum": 1,
+          "description": "%config.catchUp.stage3Speed%",
+          "order": 13
         },
         "editReplay.effects.particles": {
           "type": "string",
@@ -173,19 +215,19 @@
           ],
           "default": "stars",
           "description": "%config.effects.particles%",
-          "order": 8
+          "order": 14
         },
         "editReplay.effects.shake": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.shake%",
-          "order": 9
+          "order": 15
         },
         "editReplay.effects.finishBurst": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.finishBurst%",
-          "order": 10
+          "order": 16
         },
         "editReplay.effects.color": {
           "type": "string",
@@ -199,42 +241,42 @@
           ],
           "default": "preset",
           "description": "%config.effects.color%",
-          "order": 11
+          "order": 17
         },
         "editReplay.effects.size": {
           "type": "number",
           "default": 1,
           "minimum": 0,
           "description": "%config.effects.size%",
-          "order": 12
+          "order": 18
         },
         "editReplay.effects.count": {
           "type": "integer",
           "default": 9,
           "minimum": 0,
           "description": "%config.effects.count%",
-          "order": 13
+          "order": 19
         },
         "editReplay.effects.frequency": {
           "type": "number",
           "default": 14,
           "minimum": 0,
           "description": "%config.effects.frequency%",
-          "order": 14
+          "order": 20
         },
         "editReplay.effects.duration": {
           "type": "number",
           "default": 700,
           "minimum": 0,
           "description": "%config.effects.duration%",
-          "order": 15
+          "order": 21
         },
         "editReplay.effects.shakeIntensity": {
           "type": "number",
           "default": 2,
           "minimum": 0,
           "description": "%config.effects.shakeIntensity%",
-          "order": 16
+          "order": 22
         },
         "editReplay.effects.customImages": {
           "type": "array",
@@ -244,33 +286,33 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.effects.customImages%",
-          "order": 17
+          "order": 23
         },
         "editReplay.skipSourceControl": {
           "type": "boolean",
           "default": false,
           "description": "%config.skipSourceControl%",
-          "order": 18
+          "order": 24
         },
         "editReplay.skipBulkChanges": {
           "type": "number",
           "default": 0,
           "minimum": 0,
           "description": "%config.skipBulkChanges%",
-          "order": 19
+          "order": 25
         },
         "editReplay.maxQueue": {
           "type": "number",
           "default": 20,
           "minimum": 0,
           "description": "%config.maxQueue%",
-          "order": 20
+          "order": 26
         },
         "editReplay.include": {
           "type": "string",
           "default": "**/*.{c,cc,cpp,cxx,h,hh,hpp,hxx,inl,ipp,cs,fs,vb,java,kt,kts,scala,groovy,gradle,go,rs,swift,m,mm,dart,py,pyi,rb,php,pl,lua,r,jl,ex,exs,erl,hs,ml,clj,zig,nim,js,jsx,mjs,cjs,ts,tsx,mts,cts,vue,svelte,astro,html,htm,css,scss,sass,less,json,jsonc,yaml,yml,toml,ini,cfg,conf,properties,xml,md,mdx,txt,rst,sh,bash,zsh,fish,ps1,psm1,bat,cmd,sql,graphql,gql,proto,tf,hcl,cmake,mk,hlsl,glsl,usf,ush,shader,cginc,uproject,uplugin}",
           "description": "%config.include%",
-          "order": 21
+          "order": 27
         },
         "editReplay.excludeFolders": {
           "type": "array",
@@ -302,7 +344,7 @@
             ".cache"
           ],
           "description": "%config.excludeFolders%",
-          "order": 22
+          "order": 28
         },
         "editReplay.extraFolders": {
           "type": "array",
@@ -312,7 +354,7 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.extraFolders%",
-          "order": 23
+          "order": 29
         },
         "editReplay.ignoreWorkspaceFolders": {
           "type": "array",
@@ -321,28 +363,28 @@
           },
           "default": [],
           "description": "%config.ignoreWorkspaceFolders%",
-          "order": 24
+          "order": 30
         },
         "editReplay.maxFiles": {
           "type": "number",
           "default": 20000,
           "description": "%config.maxFiles%",
           "minimum": 1,
-          "order": 25
+          "order": 31
         },
         "editReplay.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "%config.maxFileSizeKB%",
           "minimum": 1,
-          "order": 26
+          "order": 32
         },
         "editReplay.debounceMs": {
           "type": "number",
           "default": 250,
           "description": "%config.debounceMs%",
           "minimum": 0,
-          "order": 27
+          "order": 33
         }
       }
     }

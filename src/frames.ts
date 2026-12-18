@@ -24,6 +24,17 @@ export interface Pace {
   speed?: number;
 }
 
+export interface CatchUpStage {
+  queued: number;
+  speed: number;
+}
+
+export function catchUpSpeed(waiting: number, stages: CatchUpStage[]): number {
+  let speed = 1;
+  for (const s of stages) if (s.queued > 0 && waiting >= s.queued && s.speed > speed) speed = s.speed;
+  return speed;
+}
+
 const DELETE_HIGHLIGHT_MS = 600;
 const BACKSPACE_SPEEDUP = 2;
 
