@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.7.15",
+  "version": "0.7.16",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -100,39 +100,45 @@
     "configuration": {
       "title": "Edit Replay",
       "properties": {
+        "editReplay.openBeside": {
+          "type": "boolean",
+          "default": true,
+          "description": "%config.openBeside%",
+          "order": 1
+        },
+        "editReplay.moveCursor": {
+          "type": "boolean",
+          "default": false,
+          "description": "%config.moveCursor%",
+          "order": 2
+        },
         "editReplay.charsPerSecond": {
           "type": "number",
           "default": 50,
           "description": "%config.charsPerSecond%",
           "minimum": 1,
-          "order": 1
+          "order": 3
         },
         "editReplay.deleteLinesPerSecond": {
           "type": "number",
           "default": 6,
           "description": "%config.deleteLinesPerSecond%",
           "minimum": 1,
-          "order": 2
+          "order": 4
         },
         "editReplay.maxDurationMs": {
           "type": "number",
           "default": 8000,
           "description": "%config.maxDurationMs%",
           "minimum": 0,
-          "order": 3
+          "order": 5
         },
         "editReplay.idleMs": {
           "type": "number",
           "default": 3000,
           "description": "%config.idleMs%",
           "minimum": 0,
-          "order": 4
-        },
-        "editReplay.openBeside": {
-          "type": "boolean",
-          "default": true,
-          "description": "%config.openBeside%",
-          "order": 5
+          "order": 6
         },
         "editReplay.effects.particles": {
           "type": "string",
@@ -156,19 +162,19 @@
           ],
           "default": "stars",
           "description": "%config.effects.particles%",
-          "order": 6
+          "order": 7
         },
         "editReplay.effects.shake": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.shake%",
-          "order": 7
+          "order": 8
         },
         "editReplay.effects.finishBurst": {
           "type": "boolean",
           "default": true,
           "description": "%config.effects.finishBurst%",
-          "order": 8
+          "order": 9
         },
         "editReplay.effects.color": {
           "type": "string",
@@ -182,42 +188,42 @@
           ],
           "default": "preset",
           "description": "%config.effects.color%",
-          "order": 9
+          "order": 10
         },
         "editReplay.effects.size": {
           "type": "number",
           "default": 1,
           "minimum": 0,
           "description": "%config.effects.size%",
-          "order": 10
+          "order": 11
         },
         "editReplay.effects.count": {
           "type": "integer",
           "default": 9,
           "minimum": 0,
           "description": "%config.effects.count%",
-          "order": 11
+          "order": 12
         },
         "editReplay.effects.frequency": {
           "type": "number",
           "default": 14,
           "minimum": 0,
           "description": "%config.effects.frequency%",
-          "order": 12
+          "order": 13
         },
         "editReplay.effects.duration": {
           "type": "number",
           "default": 700,
           "minimum": 0,
           "description": "%config.effects.duration%",
-          "order": 13
+          "order": 14
         },
         "editReplay.effects.shakeIntensity": {
           "type": "number",
           "default": 2,
           "minimum": 0,
           "description": "%config.effects.shakeIntensity%",
-          "order": 14
+          "order": 15
         },
         "editReplay.effects.customImages": {
           "type": "array",
@@ -227,12 +233,6 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.effects.customImages%",
-          "order": 15
-        },
-        "editReplay.moveCursor": {
-          "type": "boolean",
-          "default": false,
-          "description": "%config.moveCursor%",
           "order": 16
         },
         "editReplay.skipSourceControl": {

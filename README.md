@@ -42,16 +42,16 @@ Commands (Command Palette, `Edit Replay:`):
 
 | Setting | Default | Description |
 |---|---|---|
+| `editReplay.openBeside` | true | Replay files that are not on screen in another group, never over the editor you are using. Files already on screen replay in place |
+| `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so turn off `openBeside` with it |
 | `editReplay.charsPerSecond` | 50 | Typing speed |
 | `editReplay.deleteLinesPerSecond` | 6 | Deletion speed for multi-line deletes |
 | `editReplay.maxDurationMs` | 8000 | Longest replay of one file, typing and deleting together. Large edits are sped up. 0 means no limit |
 | `editReplay.idleMs` | 3000 | Pause after your last keystroke before a replay starts |
-| `editReplay.openBeside` | true | Replay files that are not on screen in another group, never over the editor you are using. Files already on screen replay in place |
 | `editReplay.effects.particles` | stars | Particles from the replay cursor: `off`, `sparks`, `pixels`, `stars`, `confetti`, `fire` or `custom` |
 | `editReplay.effects.shake` | true | Shake the text of the replay tab a little while it is typed and erased |
 | `editReplay.effects.finishBurst` | true | A larger burst where the change ends when a replay finishes. Only while particles are not `off` |
 | `editReplay.effects.*` | | Color, custom images, size, frequency, count, duration and shake intensity: see [Effects](#effects) |
-| `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so turn off `openBeside` with it |
 | `editReplay.skipSourceControl` | false | Skip changes made by source control operations (Git, SVN, Mercurial, Plastic SCM, Perforce) |
 | `editReplay.skipBulkChanges` | 0 (off) | Skip every change when this many files or more change within 2 seconds |
 | `editReplay.include` | common source, script and config extensions | Glob of the files to watch |

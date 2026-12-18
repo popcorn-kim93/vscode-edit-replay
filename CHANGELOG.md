@@ -1,8 +1,8 @@
 # Changelog
 
-## 0.7.15
+## 0.7.16
 
-- Settings are listed by importance in the Settings editor: speed first, then where replays open, effects, filters, the watched files, and timing details last.
+- Settings are listed by importance in the Settings editor: where replays open and the replay cursor first, then speed, effects, filters, the watched files, and timing details last.
 
 ## 0.7.14
 
