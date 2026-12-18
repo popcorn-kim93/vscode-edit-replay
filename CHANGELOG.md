@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.8.12
+## 0.8.13
 
+- Replays no longer stop when the file is changed again from outside while it plays, as when an AI agent edits the same file every few seconds: the replay finishes and the next change follows it. A replay about to start also takes in the changes that arrived since, instead of being skipped. Your own edits to the file still stop the replay.
 - In the Settings editor, the custom image lists come right after `effects.particles`.
 - New `effects.follow` setting: bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended.
 - New `effects.restart` setting: each new burst replaces the one on screen and starts from the beginning, instead of overlapping it.

@@ -22,6 +22,7 @@
   "in place": "제자리",
   "Replay failed: {0} {1}": "재생 실패: {0} {1}",
   "Skipped, the file has unsaved edits: {0}": "저장 안 한 편집이 있어 건너뜀: {0}",
+  "The file changed again during the replay, the next replay continues from here: {0}": "재생 중에 파일이 다시 바뀌어 다음 재생이 이어서 보여 줍니다: {0}",
   "Skipped, the editor content differs from the disk: {0}": "편집기 내용이 디스크와 달라 건너뜀: {0}",
   "Edit Replay": "수정 재생",
   "Edit Replay is on (taking a snapshot of the files)\nClick or press Ctrl+Alt+R to turn it off": "수정 재생 켜짐 (파일 스냅샷 준비 중)\n클릭하거나 Ctrl+Alt+R로 끄기",

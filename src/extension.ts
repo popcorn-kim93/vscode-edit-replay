@@ -60,6 +60,7 @@ interface Pending {
 
 interface Token {
   cancelled: boolean;
+  stale?: boolean;
 }
 
 interface QueuePickItem extends vscode.QuickPickItem {
@@ -800,7 +801,7 @@ class Replayer implements vscode.Disposable {
       this.log.info(vscode.l10n.t('Skipped, the file has unsaved edits: {0}', item.uri.fsPath));
       return;
     }
-    if (!(await waitForText(realDoc, item.newText, 2000))) {
+    if (!(await this.settle(realDoc, item))) {
       this.log.info(vscode.l10n.t('Skipped, the editor content differs from the disk: {0}', item.uri.fsPath));
       return;
     }
@@ -808,7 +809,9 @@ class Replayer implements vscode.Disposable {
     if (segs.length === 0 || token.cancelled) return;
 
     const realChanged = vscode.workspace.onDidChangeTextDocument((e) => {
-      if (e.document === realDoc && e.contentChanges.length > 0) token.cancelled = true;
+      if (e.document !== realDoc || e.contentChanges.length === 0) return;
+      if (e.document.isDirty) token.cancelled = true;
+      else token.stale = true;
     });
     const replayUri = this.replayUriFor(item.uri);
     const replayKey = replayUri.toString();
@@ -849,6 +852,10 @@ class Replayer implements vscode.Disposable {
         return;
       }
       if (!last || token.cancelled) return;
+      if (token.stale || normalizeEol(realDoc.getText()) !== item.newText) {
+        this.log.info(vscode.l10n.t('The file changed again during the replay, the next replay continues from here: {0}', item.uri.fsPath));
+        return;
+      }
 
       const topLine = replayEditor.visibleRanges[0]?.start.line ?? 0;
       realEditor = await vscode.window.showTextDocument(realDoc, {
@@ -869,6 +876,26 @@ class Replayer implements vscode.Disposable {
       this.content.forget(replayUri);
       if (realEditor) for (const d of [this.deco.typed, ...this.deco.fades]) realEditor.setDecorations(d, []);
     }
+  }
+
+  private async settle(realDoc: vscode.TextDocument, item: Pending): Promise<boolean> {
+    const giveUp = Date.now() + 10000;
+    let deadline = Date.now() + 2000;
+    for (;;) {
+      if (this.takeNewer(item)) deadline = Math.min(giveUp, Date.now() + 2000);
+      const left = deadline - Date.now();
+      if (await waitForText(realDoc, item.newText, Math.max(0, Math.min(left, 250)))) return true;
+      if (left <= 0) return false;
+    }
+  }
+
+  private takeNewer(item: Pending): boolean {
+    const i = this.queue.findIndex((p) => p.key === item.key && p.oldText === item.newText);
+    if (i < 0) return false;
+    item.newText = this.queue[i].newText;
+    this.queue.splice(i, 1);
+    this.updateStatus();
+    return true;
   }
 
   private async runFrames(
@@ -983,7 +1010,7 @@ class Replayer implements vscode.Disposable {
     await sleep(HOLD_MS / this.playingSpeed);
     editor.setDecorations(this.deco.typed, []);
     for (const fade of this.deco.fades) {
-      if (token.cancelled || editor.document.isClosed) return;
+      if (token.cancelled || token.stale || editor.document.isClosed) return;
       editor.setDecorations(fade, ranges);
       await sleep(FADE_STEP_MS / this.playingSpeed);
       editor.setDecorations(fade, []);
