@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.7.16",
+  "version": "0.7.17",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -102,7 +102,7 @@
       "properties": {
         "editReplay.openBeside": {
           "type": "boolean",
-          "default": true,
+          "default": false,
           "description": "%config.openBeside%",
           "order": 1
         },

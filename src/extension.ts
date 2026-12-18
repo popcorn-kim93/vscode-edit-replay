@@ -81,7 +81,7 @@ function readSettings(): Settings {
     charsPerSecond: Math.max(1, c.get<number>('charsPerSecond', 50)),
     deleteLinesPerSecond: Math.max(1, c.get<number>('deleteLinesPerSecond', 6)),
     maxDurationMs: durationLimit(c.get<number>('maxDurationMs', 8000)),
-    openBeside: c.get<boolean>('openBeside', true),
+    openBeside: c.get<boolean>('openBeside', false),
     moveCursor: c.get<boolean>('moveCursor', false),
     skipSourceControl: c.get<boolean>('skipSourceControl', false),
     skipBulkChanges: Math.max(0, c.get<number>('skipBulkChanges', 0)),

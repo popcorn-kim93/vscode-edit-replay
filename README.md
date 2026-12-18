@@ -42,8 +42,8 @@ Commands (Command Palette, `Edit Replay:`):
 
 | Setting | Default | Description |
 |---|---|---|
-| `editReplay.openBeside` | true | Replay files that are not on screen in another group, never over the editor you are using. Files already on screen replay in place |
-| `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so turn off `openBeside` with it |
+| `editReplay.openBeside` | false | Replay files that are not on screen in another group, never over the editor you are using. Off: they replay in the group you are using. Files already on screen replay in place |
+| `editReplay.moveCursor` | false | Move the replay tab's real cursor with the typing, so cursor effect extensions (for example Power Mode) can react. Works when the replay runs in the group you are using, so leave `openBeside` off with it |
 | `editReplay.charsPerSecond` | 50 | Typing speed |
 | `editReplay.deleteLinesPerSecond` | 6 | Deletion speed for multi-line deletes |
 | `editReplay.maxDurationMs` | 8000 | Longest replay of one file, typing and deleting together. Large edits are sped up. 0 means no limit |

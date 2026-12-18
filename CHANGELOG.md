@@ -1,7 +1,8 @@
 # Changelog
 
-## 0.7.16
+## 0.7.17
 
+- `openBeside` is now off by default: a file that is not on screen replays in the editor group you are using, without splitting the editor. Turn it on to keep replays in another group.
 - Settings are listed by importance in the Settings editor: where replays open and the replay cursor first, then speed, effects, filters, the watched files, and timing details last.
 
 ## 0.7.14
