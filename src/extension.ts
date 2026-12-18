@@ -56,6 +56,7 @@ interface Pending {
   oldText: string;
   newText: string;
   at: number;
+  since: number;
 }
 
 interface Token {
@@ -101,9 +102,9 @@ function readSettings(): Settings {
 
 function readCatchUp(c: vscode.WorkspaceConfiguration): CatchUpStage[] {
   if (!c.get<boolean>('catchUp.enabled', true)) return [];
-  const defaults: Array<[number, number]> = [[3, 1.5], [6, 2], [10, 3]];
-  return defaults.map(([queued, speed], i) => ({
-    queued: Math.floor(Number(c.get<number>(`catchUp.stage${i + 1}Queued`, queued))) || 0,
+  const defaults: Array<[number, number]> = [[10, 1.5], [20, 2], [30, 3]];
+  return defaults.map(([seconds, speed], i) => ({
+    seconds: Math.max(0, Number(c.get<number>(`catchUp.stage${i + 1}Seconds`, seconds)) || 0),
     speed: Math.max(1, Number(c.get<number>(`catchUp.stage${i + 1}Speed`, speed)) || 1),
   }));
 }
@@ -710,7 +711,7 @@ class Replayer implements vscode.Disposable {
       existing.newText = newText;
       existing.at = at;
     } else {
-      const item: Pending = { uri, key, oldText, newText, at };
+      const item: Pending = { uri, key, oldText, newText, at, since: at };
       if (this.filtersOn() && this.dropFiltered(item)) return;
       this.queue.push(item);
       this.trimQueue();
@@ -744,7 +745,8 @@ class Replayer implements vscode.Disposable {
     const item = this.queue.shift()!;
     this.playing = true;
     this.playingUri = item.uri;
-    this.playingSpeed = catchUpSpeed(this.queue.length, this.settings.catchUp);
+    const oldest = Math.min(item.since, ...this.queue.map((p) => p.since));
+    this.playingSpeed = catchUpSpeed((Date.now() - oldest) / 1000, this.settings.catchUp);
     this.updateStatus();
     this.play(item)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))

@@ -312,13 +312,13 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
 }
 
 {
-  const stages = [{ queued: 3, speed: 1.5 }, { queued: 6, speed: 2 }, { queued: 10, speed: 3 }];
+  const stages = [{ seconds: 10, speed: 1.5 }, { seconds: 20, speed: 2 }, { seconds: 30, speed: 3 }];
   const at = (n: number, s = stages) => catchUpSpeed(n, s);
-  assert.deepEqual([0, 2, 3, 5, 6, 9, 10, 50].map((n) => at(n)), [1, 1, 1.5, 1.5, 2, 2, 3, 3]);
-  assert.equal(at(7, [{ queued: 0, speed: 9 }, { queued: 6, speed: 2 }]), 2);
-  assert.equal(at(12, [{ queued: 10, speed: 3 }, { queued: 3, speed: 1.5 }]), 3);
-  assert.equal(at(99, []), 1);
-  console.log('ok  따라잡기 3단계 (단계 건수 0 = 끔, 순서 무관, 꺼짐 = 1배)');
+  assert.deepEqual([0, 9.9, 10, 15, 20, 29, 30, 300].map((n) => at(n)), [1, 1, 1.5, 1.5, 2, 2, 3, 3]);
+  assert.equal(at(25, [{ seconds: 0, speed: 9 }, { seconds: 20, speed: 2 }]), 2);
+  assert.equal(at(40, [{ seconds: 30, speed: 3 }, { seconds: 10, speed: 1.5 }]), 3);
+  assert.equal(at(999, []), 1);
+  console.log('ok  따라잡기 3단계 밀린 시간 기준 (0초 = 단계 끔, 순서 무관, 꺼짐 = 1배)');
 }
 
 {

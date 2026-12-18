@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.13",
+  "version": "0.8.14",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -155,11 +155,11 @@
           "description": "%config.catchUp.enabled%",
           "order": 7
         },
-        "editReplay.catchUp.stage1Queued": {
+        "editReplay.catchUp.stage1Seconds": {
           "type": "number",
-          "default": 3,
+          "default": 10,
           "minimum": 0,
-          "description": "%config.catchUp.stage1Queued%",
+          "description": "%config.catchUp.stage1Seconds%",
           "order": 8
         },
         "editReplay.catchUp.stage1Speed": {
@@ -169,11 +169,11 @@
           "description": "%config.catchUp.stage1Speed%",
           "order": 9
         },
-        "editReplay.catchUp.stage2Queued": {
+        "editReplay.catchUp.stage2Seconds": {
           "type": "number",
-          "default": 6,
+          "default": 20,
           "minimum": 0,
-          "description": "%config.catchUp.stage2Queued%",
+          "description": "%config.catchUp.stage2Seconds%",
           "order": 10
         },
         "editReplay.catchUp.stage2Speed": {
@@ -183,11 +183,11 @@
           "description": "%config.catchUp.stage2Speed%",
           "order": 11
         },
-        "editReplay.catchUp.stage3Queued": {
+        "editReplay.catchUp.stage3Seconds": {
           "type": "number",
-          "default": 10,
+          "default": 30,
           "minimum": 0,
-          "description": "%config.catchUp.stage3Queued%",
+          "description": "%config.catchUp.stage3Seconds%",
           "order": 12
         },
         "editReplay.catchUp.stage3Speed": {

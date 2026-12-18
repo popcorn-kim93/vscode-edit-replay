@@ -25,13 +25,13 @@ export interface Pace {
 }
 
 export interface CatchUpStage {
-  queued: number;
+  seconds: number;
   speed: number;
 }
 
-export function catchUpSpeed(waiting: number, stages: CatchUpStage[]): number {
+export function catchUpSpeed(behindSeconds: number, stages: CatchUpStage[]): number {
   let speed = 1;
-  for (const s of stages) if (s.queued > 0 && waiting >= s.queued && s.speed > speed) speed = s.speed;
+  for (const s of stages) if (s.seconds > 0 && behindSeconds >= s.seconds && s.speed > speed) speed = s.speed;
   return speed;
 }
 
