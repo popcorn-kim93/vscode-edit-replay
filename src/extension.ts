@@ -124,6 +124,10 @@ function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
     const v = Number(c.get<number>(key, fallback));
     return Number.isFinite(v) ? Math.max(0, v) : fallback;
   };
+  const signed = (key: string, fallback: number) => {
+    const v = Number(c.get<number>(key, fallback));
+    return Number.isFinite(v) ? v : fallback;
+  };
   const particles = c.get<string>('effects.particles', d.particles);
   return {
     particles: particles === 'custom' || (PRESETS as readonly string[]).includes(particles) ? (particles as EffectOptions['particles']) : 'off',
@@ -136,6 +140,12 @@ function readEffects(c: vscode.WorkspaceConfiguration): EffectOptions {
     shake: c.get<boolean>('effects.shake', d.shake),
     shakeIntensity: num('effects.shakeIntensity', d.shakeIntensity),
     finishBurst: c.get<boolean>('effects.finishBurst', d.finishBurst),
+    follow: c.get<boolean>('effects.follow', d.follow),
+    restart: c.get<boolean>('effects.restart', d.restart),
+    offsetX: signed('effects.offsetX', d.offsetX),
+    offsetY: signed('effects.offsetY', d.offsetY),
+    randomOffset: num('effects.randomOffset', d.randomOffset),
+    randomSize: num('effects.randomSize', d.randomSize),
   };
 }
 
@@ -920,7 +930,9 @@ class Replayer implements vscode.Disposable {
         const count = erased.text.endsWith('\n') ? lines.length - 1 : lines.length;
         const view = editor.visibleRanges[0];
         const room = view ? view.end.line - view.start.line - 3 : Number.MAX_SAFE_INTEGER;
-        const anchor = new vscode.Position(stableLineAbove(pos(frame.doomed[0]).line, start.line, count / frame.delayMs, life, room), 0);
+        const anchor = this.settings.effects.follow && caret
+          ? caret
+          : new vscode.Position(stableLineAbove(pos(frame.doomed[0]).line, start.line, count / frame.delayMs, life, room), 0);
         block = {
           anchor,
           top: start.line,
@@ -928,7 +940,7 @@ class Replayer implements vscode.Disposable {
         };
         revealFrom = anchor;
       }
-      if (caret) this.effects.frame(editor, frame.doomed ? caret : frame.spark !== undefined ? pos(frame.spark) : undefined, frame.doomed ? pos(frame.doomed[0]) : undefined, block);
+      if (caret) this.effects.frame(editor, frame.doomed ? caret : frame.spark !== undefined ? pos(frame.spark) : undefined, frame.doomed ? pos(frame.doomed[0]) : undefined, block, caret);
 
       const focus = pos(frame.focus);
       if (this.settings.moveCursor) {

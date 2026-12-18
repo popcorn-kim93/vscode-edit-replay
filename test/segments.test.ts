@@ -6,7 +6,7 @@ import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filter
 import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
 import { TextCache } from '../src/cache';
-import { burstBox, burstCss, burstSize, burstSvg, burstTuning, PRESETS, restartable, svgDataUri } from '../src/particles';
+import { burstBox, burstCss, burstSize, burstSvg, burstTuning, jitter, PRESETS, randomScale, restartable, svgDataUri } from '../src/particles';
 import { blockExtent, stableLineAbove, visualColumn } from '../src/layout';
 import { imageCandidates, loadImage, MAX_IMAGE_BYTES } from '../src/images';
 import * as fs from 'fs';
@@ -371,6 +371,14 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
     const wideSvg = burstSvg('erase', preset, tuning, { w: 300, h: 60 });
     assert.ok(wideSvg.includes('width="456" height="216"') && !/NaN|undefined|Infinity/.test(wideSvg), `${preset}: 줄 폭죽`);
   }
+  assert.match(burstCss(uri, 120, 120, 'preset', 'exact', { px: 10, ch: 0, dx: 0 }), /;margin-left:-60px;margin-top:calc\(0\.7em \+ 10px - 60px\);/);
+  assert.match(burstCss(uri, 120, 120, 'preset', 'exact', { px: 0, ch: 0, dx: 15 }), /;margin-left:calc\(0ch \+ 15px - 60px\);/);
+  assert.match(burstCss(uri, 120, 120, 'preset', 'exact', { px: 0, ch: 2, dx: -7.6 }), /;margin-left:calc\(2ch - 8px - 60px\);/);
+  assert.deepEqual([0, 0.5, 1].map((r) => randomScale(30, r)), [0.7, 1, 1.3]);
+  assert.equal(randomScale(0, 0), 1);
+  assert.equal(randomScale(500, 0), 0.1);
+  assert.deepEqual([0, 0.5, 1].map((r) => jitter(20, r)), [-20, 0, 20]);
+  assert.equal(jitter(0, 0), 0);
   assert.match(burstCss(uri, 556, 156, 'preset', 'exact', { px: 0, ch: 12.5 }), /;width:556px;height:156px;margin-left:calc\(12\.5ch - 278px\);margin-top:calc\(0\.7em \+ 0px - 78px\);/);
   console.log(`ok  파티클 프리셋 5종 (마무리 폭죽 크기: ${sizes.join(', ')})`);
 }

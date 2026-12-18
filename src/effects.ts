@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as os from 'os';
 import { loadImage } from './images';
 import { blockExtent, visualColumn, type Row } from './layout';
-import { burstCss, burstSize, burstSvg, burstTuning, restartable, svgDataUri, type BurstKind, type ColorMode, type Preset, type Shift, type Spread } from './particles';
+import { burstCss, burstSize, burstSvg, burstTuning, jitter, randomScale, restartable, svgDataUri, type BurstKind, type ColorMode, type Preset, type Shift, type Spread } from './particles';
 
 export type CustomImages = Record<BurstKind, string[]>;
 
@@ -17,6 +17,12 @@ export interface EffectOptions {
   shake: boolean;
   shakeIntensity: number;
   finishBurst: boolean;
+  follow: boolean;
+  restart: boolean;
+  offsetX: number;
+  offsetY: number;
+  randomOffset: number;
+  randomSize: number;
 }
 
 export const DEFAULT_EFFECTS: EffectOptions = {
@@ -30,11 +36,18 @@ export const DEFAULT_EFFECTS: EffectOptions = {
   shake: true,
   shakeIntensity: 2,
   finishBurst: true,
+  follow: false,
+  restart: false,
+  offsetX: 0,
+  offsetY: 0,
+  randomOffset: 0,
+  randomSize: 0,
 };
 
 interface Burst {
   type: vscode.TextEditorDecorationType;
   timer: NodeJS.Timeout;
+  follows?: vscode.TextEditor;
 }
 
 export interface LineBlock {
@@ -103,19 +116,25 @@ export class Effects implements vscode.Disposable {
     }
   }
 
-  frame(editor: vscode.TextEditor, at: vscode.Position | undefined, eraseAnchor?: vscode.Position, block?: LineBlock): void {
+  frame(editor: vscode.TextEditor, at: vscode.Position | undefined, eraseAnchor?: vscode.Position, block?: LineBlock, point?: vscode.Position): void {
     if (this.reduceMotion) return;
     const now = Date.now();
+    const follow = this.options.follow ? point : undefined;
+    if (follow) this.track(editor, follow);
     if (this.options.particles !== 'off' && now - this.lastBurst >= 1000 / this.options.frequency) {
       if (block) {
         if (this.lineBurst(editor, block)) this.lastBurst = now;
       } else if (at && eraseAnchor) {
         this.lastBurst = now;
-        const shift = { px: (at.line - eraseAnchor.line) * lineHeight(editor), ch: column(editor, at) - column(editor, eraseAnchor) };
-        this.burst(editor, eraseAnchor, 'erase', shift);
+        if (follow) {
+          this.burst(editor, follow, 'erase');
+        } else {
+          const shift = { px: (at.line - eraseAnchor.line) * lineHeight(editor), ch: column(editor, at) - column(editor, eraseAnchor) };
+          this.burst(editor, eraseAnchor, 'erase', shift);
+        }
       } else if (at) {
         this.lastBurst = now;
-        this.burst(editor, at, 'type');
+        this.burst(editor, follow ?? at, 'type');
       }
     }
     if (this.options.shake && now - this.lastShake >= SHAKE_GAP_MS) {
@@ -132,6 +151,11 @@ export class Effects implements vscode.Disposable {
   finish(editor: vscode.TextEditor, at: vscode.Position): void {
     if (this.reduceMotion || !this.options.finishBurst || !this.hasPicture('finish')) return;
     this.burst(editor, at, 'finish');
+  }
+
+  private track(editor: vscode.TextEditor, point: vscode.Position): void {
+    const range = new vscode.Range(point, point);
+    for (const b of this.bursts) if (b.follows === editor) editor.setDecorations(b.type, [range]);
   }
 
   private hasPicture(kind: BurstKind): boolean {
@@ -186,7 +210,7 @@ export class Effects implements vscode.Disposable {
     return true;
   }
 
-  private picture(kind: BurstKind, spread?: Spread): { uri: string; fit: 'exact' | 'contain' } | undefined {
+  private picture(kind: BurstKind, size: number, spread?: Spread): { uri: string; fit: 'exact' | 'contain' } | undefined {
     const p = this.options.particles;
     if (p === 'off') return undefined;
     if (p === 'custom') {
@@ -194,7 +218,7 @@ export class Effects implements vscode.Disposable {
       if (list.length === 0) return undefined;
       return { uri: restartable(list[Math.floor(Math.random() * list.length)], ++this.seq), fit: 'contain' };
     }
-    return { uri: svgDataUri(burstSvg(kind, p, this.tuning(), spread)), fit: 'exact' };
+    return { uri: svgDataUri(burstSvg(kind, p, { ...this.tuning(), size }, spread)), fit: 'exact' };
   }
 
   private tuning() {
@@ -202,19 +226,27 @@ export class Effects implements vscode.Disposable {
   }
 
   private burst(editor: vscode.TextEditor, base: vscode.Position, kind: BurstKind, shift?: Shift, spread?: Spread): void {
-    const picture = this.picture(kind, spread);
+    const o = this.options;
+    const size = o.size * randomScale(o.randomSize);
+    const picture = this.picture(kind, size, spread);
     if (!picture) return;
     const tuning = burstTuning(kind, this.tuning());
-    const limit = Math.ceil((this.options.frequency * tuning.durationMs) / 1000) + 2;
+    const limit = this.options.restart ? 1 : Math.ceil((this.options.frequency * tuning.durationMs) / 1000) + 2;
     while (this.bursts.length >= limit) {
       const old = this.bursts.shift()!;
       clearTimeout(old.timer);
       old.type.dispose();
     }
     const { uri, fit } = picture;
-    const { w, h } = burstSize(kind, this.options.size, spread);
-    const css = burstCss(uri, w, h, this.options.color, fit, shift);
-    const afterChar = base.character > 0;
+    const { w, h } = burstSize(kind, size, spread);
+    const placed: Shift = {
+      px: (shift?.px ?? 0) + o.offsetY + jitter(o.randomOffset),
+      ch: shift?.ch ?? 0,
+      dx: o.offsetX + jitter(o.randomOffset),
+    };
+    const css = burstCss(uri, w, h, o.color, fit, placed);
+    const follows = this.options.follow && kind !== 'finish';
+    const afterChar = !follows && base.character > 0;
     const attachment = { contentText: '', textDecoration: css };
     const type = vscode.window.createTextEditorDecorationType({
       rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed,
@@ -222,6 +254,7 @@ export class Effects implements vscode.Disposable {
     });
     const entry: Burst = {
       type,
+      follows: follows ? editor : undefined,
       timer: setTimeout(() => {
         type.dispose();
         const i = this.bursts.indexOf(entry);

@@ -72,7 +72,7 @@ Particles added! I also put in effects you may have seen somewhere (Power Mode).
 
 ![Star particles, a light shake, a burst over each erased line and a finish burst during a replay](images/effects.gif)
 
-Effects are drawn at the replay cursor, in the replay tab, never in the editor you are typing in. Each burst stays where it was drawn while the cursor moves on, and when whole lines are erased, a larger burst spreads over each line. Particles (`stars`), shake and the finish burst are on by default. Setting `effects.particles` to `off` turns off the finish burst too, and every effect stays off while `workbench.reduceMotion` is `on`.
+Effects are drawn at the replay cursor, in the replay tab, never in the editor you are typing in. Each burst stays where it was drawn while the cursor moves on, and when whole lines are erased, a larger burst spreads over each line. Turn on `effects.follow` to have bursts move with the replay point instead, and `effects.restart` to show one burst at a time, each new one starting over. Particles (`stars`), shake and the finish burst are on by default. Setting `effects.particles` to `off` turns off the finish burst too, and every effect stays off while `workbench.reduceMotion` is `on`.
 
 ```jsonc
 "editReplay.effects.particles": "sparks",   // sparks, pixels, stars, confetti, fire or custom
@@ -83,11 +83,16 @@ Effects are drawn at the replay cursor, in the replay tab, never in the editor y
 
 | Setting | Default | Description |
 |---|---|---|
+| `effects.follow` | false | Bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended |
+| `effects.restart` | false | Each new burst replaces the one on screen and starts from the beginning, instead of overlapping it |
 | `effects.color` | preset | `preset`: green while typing, red while erasing. `syntax`: the syntax color of the code under the replay cursor |
 | `effects.typeImages` | [] | Images for `custom` while code is typed: GIF, PNG, APNG, WebP, SVG or JPEG up to 1 MB each, as absolute, `~/` or workspace-relative paths, https URLs or data URIs. One is picked at random per burst, and GIFs restart each time. Empty: nothing while typing |
 | `effects.eraseImages` | [] | Images for `custom` while code is erased, within a line or as whole lines. Empty: nothing while erasing |
 | `effects.finishImages` | [] | Images for `custom` for the finish burst. Empty: no finish burst |
 | `effects.size` | 1 | Size as a multiple of the default |
+| `effects.randomSize` | 0 (off) | Random size range in percent around `effects.size`. 30 means 70% to 130% |
+| `effects.offsetX`, `effects.offsetY` | 0 | Moves every burst this many pixels right and down. Negative values move it left and up |
+| `effects.randomOffset` | 0 (off) | Moves each burst up to this many pixels in a random direction |
 | `effects.frequency` | 14 | Most bursts per second |
 | `effects.count` | 9 | Particles per burst. The finish burst has five times as many |
 | `effects.duration` | 700 | Milliseconds one burst stays where it was drawn. The finish burst lasts twice as long |
@@ -187,7 +192,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 - **입력 중일 때**: 들어온 수정은 대기열에 쌓였다가 입력을 멈추면 재생합니다. 쌓인 건수는 상태 표시줄에 **대기 N건**(재생 중에는 **재생 중 · 대기 N건**)으로 보이고, 마우스를 올리면 대기 중인 파일을 순서대로 보여 줍니다. 누르면 대기 목록이 열려서 바로 재생하거나, 파일을 골라 다음 순서로 재생하거나, 빼거나 비울 수 있습니다. 많이 밀리면 빠르게 재생해서 따라잡습니다. 기본은 대기 3건 1.5배, 6건 2배, 10건 3배이고, `editReplay.catchUp.*`에서 단계마다 건수와 속도를 바꿀 수 있습니다. 대기열은 기본 20건까지 쌓이고, `editReplay.maxQueue`로 바꾸거나 0으로 제한을 없앨 수 있습니다. 재생 중에 키를 누르면 바로 멈춥니다.
 - **작업 영역 밖 폴더**: 프로젝트 옆의 공용 소스처럼 작업 영역에 없는 폴더도 감시하려면 `editReplay.extraFolders`에 절대 경로나 작업 영역 폴더 기준 상대 경로(예: `../shared`)를 넣습니다.
 - **필터**: 기본은 외부 변경을 전부 재생합니다. 소스 컨트롤 업데이트(Git, SVN, Mercurial, Plastic SCM, Perforce)를 거르려면 `editReplay.skipSourceControl`을 켜고, 여러 파일이 한꺼번에 바뀌는 변경을 거르려면 `editReplay.skipBulkChanges`를 10 정도로 둡니다.
-- **이펙트**: 파티클 추가! 어디서 본 듯한(Power Mode) 이펙트도 넣었습니다. `editReplay.effects.particles`(sparks, pixels, stars, confetti, fire, custom), `editReplay.effects.shake`, `editReplay.effects.finishBurst`로 재생 커서의 파티클, 흔들림, 마무리 폭죽을 켤 수 있습니다. 파티클은 터진 자리에 남고, 줄이 통째로 지워지면 그 줄 위에서 줄 길이만큼 크게 터집니다. `effects.color`를 `syntax`로 두면 타이핑 중인 코드의 구문 색으로 나오고, `custom`은 내 이미지(GIF 등)를 쓰고, 타이핑(`effects.typeImages`), 삭제(`effects.eraseImages`), 마무리 폭죽(`effects.finishImages`)마다 따로 넣을 수 있습니다. 비워 둔 상황에는 아무것도 띄우지 않습니다. 크기·빈도·입자 수·지속 시간·흔들림 폭도 조절할 수 있습니다. 기본값은 stars 파티클·흔들림·마무리 폭죽이 켜져 있고, 파티클을 off로 두면 마무리 폭죽도 같이 꺼집니다. 내가 입력 중인 에디터에는 그리지 않습니다.
+- **이펙트**: 파티클 추가! 어디서 본 듯한(Power Mode) 이펙트도 넣었습니다. `editReplay.effects.particles`(sparks, pixels, stars, confetti, fire, custom), `editReplay.effects.shake`, `editReplay.effects.finishBurst`로 재생 커서의 파티클, 흔들림, 마무리 폭죽을 켤 수 있습니다. 파티클은 터진 자리에 남고, 줄이 통째로 지워지면 그 줄 위에서 줄 길이만큼 크게 터집니다. `effects.follow`를 켜면 파티클이 재생 지점을 따라 움직이고, `effects.restart`를 켜면 겹치지 않고 터질 때마다 처음부터 다시 시작합니다. `effects.color`를 `syntax`로 두면 타이핑 중인 코드의 구문 색으로 나오고, `custom`은 내 이미지(GIF 등)를 쓰고, 타이핑(`effects.typeImages`), 삭제(`effects.eraseImages`), 마무리 폭죽(`effects.finishImages`)마다 따로 넣을 수 있습니다. 비워 둔 상황에는 아무것도 띄우지 않습니다. 크기·빈도·입자 수·지속 시간·흔들림 폭, 터지는 위치 오프셋(`effects.offsetX`, `effects.offsetY`), 위치와 크기의 무작위 범위(`effects.randomOffset`, `effects.randomSize`)도 조절할 수 있습니다. 기본값은 stars 파티클·흔들림·마무리 폭죽이 켜져 있고, 파티클을 off로 두면 마무리 폭죽도 같이 꺼집니다. 내가 입력 중인 에디터에는 그리지 않습니다.
 - **커스텀 이미지 만들기**: 이미지는 작성할 때 커서 위치, 지울 때 지워지는 자리, 여러 줄을 지울 때 그 줄들 가운데, 마무리 폭죽은 마지막 입력 위치에 뜹니다. 상자 크기는 작성과 삭제가 120px, 마무리 폭죽이 420px이고(`effects.size`배), 비율을 유지한 채 상자 안에 맞춥니다. 정사각형으로, 고해상도 화면을 생각하면 두 배 크기(240px, 840px)로 만드는 게 좋습니다. 보이는 시간은 700ms이고 마무리 폭죽은 1400ms입니다(`effects.duration` 기준). 확장이 이미지를 움직이거나 서서히 지우지 않으니, 움직임과 사라짐은 GIF·APNG·WebP 애니메이션 안에 넣고 반복하지 않게 만드는 게 가장 자연스럽습니다. 배경은 투명하게 하고(JPEG는 사각형으로 보임), `effects.color`가 `syntax`면 이미지의 모양만 쓰고 색은 코드 구문 색으로 칠합니다.
 - **설정**: 설정 화면에서 `editReplay`를 검색합니다. VS Code가 한국어면 설명도 한국어로 나옵니다.
 

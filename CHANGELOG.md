@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.8.11
+
+- New `effects.follow` setting: bursts move with the replay point, where code is being typed or erased, instead of staying where they burst. The finish burst stays where the replay ended.
+- New `effects.restart` setting: each new burst replaces the one on screen and starts from the beginning, instead of overlapping it.
+- New `effects.offsetX` and `effects.offsetY` settings move every burst by a fixed number of pixels.
+- New `effects.randomOffset` setting moves each burst up to that many pixels in a random direction.
+- New `effects.randomSize` setting varies each burst's size by up to that percentage.
+
 ## 0.8.6
 
 - The status bar shows how many edits are waiting while a replay plays (**Replaying · N queued**), not only between replays. Hover over it to see the file being replayed and the waiting files in order.

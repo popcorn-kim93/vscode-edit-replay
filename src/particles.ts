@@ -157,6 +157,13 @@ export function burstSvg(kind: BurstKind, preset: Preset, tuning: Tuning, spread
   );
 }
 
+function marginLeft(shift: Shift, w: number): string {
+  const dx = Math.round(shift.dx ?? 0);
+  if (shift.ch === 0 && dx === 0) return `margin-left:-${w / 2}px`;
+  const px = dx === 0 ? '' : dx > 0 ? ` + ${dx}px` : ` - ${-dx}px`;
+  return `margin-left:calc(${fmt(shift.ch)}ch${px} - ${w / 2}px)`;
+}
+
 export function svgDataUri(svg: string): string {
   return `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`;
 }
@@ -173,6 +180,15 @@ export function restartable(uri: string, seq: number): string {
 export interface Shift {
   px: number;
   ch: number;
+  dx?: number;
+}
+
+export function randomScale(percent: number, r = Math.random()): number {
+  return percent > 0 ? Math.max(0.1, 1 + ((r * 2 - 1) * percent) / 100) : 1;
+}
+
+export function jitter(range: number, r = Math.random()): number {
+  return range > 0 ? (r * 2 - 1) * range : 0;
 }
 
 export function burstCss(uri: string, w: number, h: number, color: ColorMode, fit: 'exact' | 'contain', shift: Shift = { px: 0, ch: 0 }): string {
@@ -185,7 +201,7 @@ export function burstCss(uri: string, w: number, h: number, color: ColorMode, fi
     'display:inline-block',
     `width:${w}px`,
     `height:${h}px`,
-    shift.ch === 0 ? `margin-left:-${w / 2}px` : `margin-left:calc(${fmt(shift.ch)}ch - ${w / 2}px)`,
+    marginLeft(shift, w),
     `margin-top:calc(0.7em + ${Math.round(shift.px)}px - ${h / 2}px)`,
     'pointer-events:none',
     'z-index:10',
