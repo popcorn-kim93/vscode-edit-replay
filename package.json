@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.16",
+  "version": "0.8.17",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -414,7 +414,14 @@
             ".gradle",
             ".idea",
             ".vs",
-            ".cache"
+            ".cache",
+            "logs",
+            "tmp",
+            "temp",
+            "Intermediate",
+            "Saved",
+            "DerivedDataCache",
+            "Binaries"
           ],
           "description": "%config.excludeFolders%",
           "order": 37

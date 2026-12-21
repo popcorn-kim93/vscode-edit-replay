@@ -1,8 +1,9 @@
 # Changelog
 
-## 0.8.16
+## 0.8.17
 
 - New `excludeFiles` setting: files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder, for example `src/generated/**`. By default it skips lock files and minified files (`package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css`), which installs and builds rewrite as a whole.
+- `excludeFolders` now also skips log and temporary folders (`logs`, `tmp`, `temp`) and the folders Unreal Engine writes on its own (`Intermediate`, `Saved`, `DerivedDataCache`, `Binaries`), such as the config files the editor rewrites in `Saved`. If you set `excludeFolders` yourself, your list is kept as it is.
 
 ## 0.8.15
 

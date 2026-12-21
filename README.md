@@ -59,7 +59,7 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.skipBulkChanges` | 0 (off) | Skip every change when this many files or more change within 2 seconds |
 | `editReplay.maxQueue` | 20 | Most edits that can wait in the queue. Beyond it the oldest are skipped. 0 means no limit |
 | `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
-| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, … | Folders with these names are not watched |
+| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, `logs`, `tmp`, Unreal's `Intermediate` and `Saved`, … | Folders with these names are not watched |
 | `editReplay.excludeFiles` | `package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css` | Files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder (`src/generated/**`) |
 | `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
 | `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
