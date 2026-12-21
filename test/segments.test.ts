@@ -3,7 +3,7 @@ import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
 import { buildFrames, catchUpSpeed, estimateMs, type Frame, type Pace } from '../src/frames';
 import { decodeKnown } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
-import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from '../src/folders';
+import { excludedByFile, excludedByFolder, fileMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
 import { TextCache } from '../src/cache';
 import { burstBox, burstCss, burstSize, burstSvg, burstTuning, jitter, PRESETS, randomScale, restartable, svgDataUri } from '../src/particles';
@@ -266,6 +266,41 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   assert.equal(excludedByFolder(path.join(work, 'build', 'a.ts'), [proj], names), true);
   assert.equal(excludedByFolder(path.join(proj, 'build', 'x', 'a.ts'), [work, path.join(proj, 'build')], names), false);
   console.log('ok  추가 폴더 경로 해석·제외 폴더 판정');
+}
+
+{
+  const g = (glob: string, s: string) => globToRegExp(glob).test(s);
+  assert.equal(g('*.min.js', 'app.min.js'), true);
+  assert.equal(g('*.min.js', 'app.js'), false);
+  assert.equal(g('*.min.js', 'dist/app.min.js'), false);
+  assert.equal(g('**/*.ts', 'a.ts'), true);
+  assert.equal(g('**/*.ts', 'src/x/a.ts'), true);
+  assert.equal(g('src/**', 'src/x/a.ts'), true);
+  assert.equal(g('src/**', 'lib/src/a.ts'), false);
+  assert.equal(g('*.{json,yaml}', 'a.yaml'), true);
+  assert.equal(g('*.{json,yaml}', 'a.yml'), false);
+  assert.equal(g('file?.txt', 'file1.txt'), true);
+  assert.equal(g('file[0-9].txt', 'file7.txt'), true);
+  assert.equal(g('file[!0-9].txt', 'file7.txt'), false);
+  assert.equal(g('a+b(c).txt', 'a+b(c).txt'), true);
+  assert.equal(g('Package-Lock.json', 'package-lock.json'), true);
+
+  const root = path.resolve('/work/app');
+  const m = fileMatchers(['package-lock.json', '*.min.js', 'src/generated/**', '/Config/*.ini', ' ', 'logs/', 'src\\legacy\\*.ts']);
+  const ex = (...parts: string[]) => excludedByFile(path.join(root, ...parts), [root], m);
+  assert.equal(m.length, 6);
+  assert.equal(ex('package-lock.json'), true);
+  assert.equal(ex('web', 'package-lock.json'), true);
+  assert.equal(ex('web', 'vendor', 'jquery.min.js'), true);
+  assert.equal(ex('src', 'generated', 'api', 'client.ts'), true);
+  assert.equal(ex('lib', 'src', 'generated', 'client.ts'), false);
+  assert.equal(ex('Config', 'Default.ini'), true);
+  assert.equal(ex('Plugin', 'Config', 'Default.ini'), false);
+  assert.equal(ex('logs', 'today.txt'), true);
+  assert.equal(ex('src', 'legacy', 'old.ts'), true);
+  assert.equal(ex('src', 'main.ts'), false);
+  assert.equal(excludedByFile(path.join(root, 'package-lock.json'), [root], []), false);
+  console.log('ok  제외 파일 패턴 판정');
 }
 
 {

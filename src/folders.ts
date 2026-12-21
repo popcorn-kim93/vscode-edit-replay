@@ -29,9 +29,77 @@ export function resolveExtraFolders(entries: readonly string[], bases: readonly 
   return out;
 }
 
-export function excludedByFolder(filePath: string, roots: readonly string[], names: ReadonlySet<string>): boolean {
+function relativeParts(filePath: string, roots: readonly string[]): string[] {
   let root: string | undefined;
   for (const r of roots) if (isInside(filePath, r) && (root === undefined || r.length > root.length)) root = r;
   const rel = root === undefined ? filePath : path.relative(root, filePath);
-  return rel.split(/[\\/]/).some((seg) => names.has(seg.toLowerCase()));
+  return rel.split(/[\\/]/);
+}
+
+export function excludedByFolder(filePath: string, roots: readonly string[], names: ReadonlySet<string>): boolean {
+  return relativeParts(filePath, roots).some((seg) => names.has(seg.toLowerCase()));
+}
+
+export interface FileMatcher {
+  re: RegExp;
+  byName: boolean;
+}
+
+export function globToRegExp(glob: string): RegExp {
+  let re = '';
+  let depth = 0;
+  for (let i = 0; i < glob.length; i++) {
+    const c = glob[i];
+    if (c === '*') {
+      if (glob[i + 1] === '*') {
+        if ((i === 0 || glob[i - 1] === '/') && glob[i + 2] === '/') {
+          re += '(?:.*/)?';
+          i += 2;
+        } else {
+          re += '.*';
+          i += 1;
+        }
+      } else re += '[^/]*';
+    } else if (c === '?') re += '[^/]';
+    else if (c === '{') {
+      re += '(?:';
+      depth++;
+    } else if (c === '}' && depth > 0) {
+      re += ')';
+      depth--;
+    } else if (c === ',' && depth > 0) re += '|';
+    else if (c === '[' && glob.indexOf(']', i + 2) > 0) {
+      const end = glob.indexOf(']', i + 2);
+      const body = glob.slice(i + 1, end).replace(/\\/g, '\\\\');
+      re += body.startsWith('!') ? `[^${body.slice(1)}]` : `[${body}]`;
+      i = end;
+    } else re += c.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&');
+  }
+  return new RegExp(`^${re}${')'.repeat(depth)}$`, 'i');
+}
+
+export function fileMatchers(patterns: readonly string[]): FileMatcher[] {
+  const out: FileMatcher[] = [];
+  for (const raw of patterns) {
+    if (typeof raw !== 'string') continue;
+    let p = raw.trim().replace(/\\/g, '/');
+    if (p.startsWith('./')) p = p.slice(2);
+    else if (p.startsWith('/')) p = p.slice(1);
+    if (p.endsWith('/')) p += '**';
+    if (!p) continue;
+    try {
+      out.push({ re: globToRegExp(p), byName: !p.includes('/') });
+    } catch {
+      continue;
+    }
+  }
+  return out;
+}
+
+export function excludedByFile(filePath: string, roots: readonly string[], matchers: readonly FileMatcher[]): boolean {
+  if (matchers.length === 0) return false;
+  const parts = relativeParts(filePath, roots);
+  const rel = parts.join('/');
+  const name = parts[parts.length - 1];
+  return matchers.some((m) => m.re.test(m.byName ? name : rel));
 }

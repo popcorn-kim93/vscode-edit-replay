@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.15",
+  "version": "0.8.16",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {
@@ -419,6 +419,20 @@
           "description": "%config.excludeFolders%",
           "order": 37
         },
+        "editReplay.excludeFiles": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "*.min.js",
+            "*.min.css"
+          ],
+          "description": "%config.excludeFiles%",
+          "order": 38
+        },
         "editReplay.extraFolders": {
           "type": "array",
           "items": {
@@ -427,7 +441,7 @@
           "default": [],
           "scope": "machine-overridable",
           "description": "%config.extraFolders%",
-          "order": 38
+          "order": 39
         },
         "editReplay.ignoreWorkspaceFolders": {
           "type": "array",
@@ -436,28 +450,28 @@
           },
           "default": [],
           "description": "%config.ignoreWorkspaceFolders%",
-          "order": 39
+          "order": 40
         },
         "editReplay.maxFiles": {
           "type": "number",
           "default": 20000,
           "description": "%config.maxFiles%",
           "minimum": 1,
-          "order": 40
+          "order": 41
         },
         "editReplay.maxFileSizeKB": {
           "type": "number",
           "default": 1024,
           "description": "%config.maxFileSizeKB%",
           "minimum": 1,
-          "order": 41
+          "order": 42
         },
         "editReplay.debounceMs": {
           "type": "number",
           "default": 250,
           "description": "%config.debounceMs%",
           "minimum": 0,
-          "order": 42
+          "order": 43
         }
       }
     }

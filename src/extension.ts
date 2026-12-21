@@ -6,7 +6,7 @@ import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSe
 import { buildFrames, catchUpSpeed, type CatchUpStage, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
-import { excludedByFolder, isInside, pathKey, resolveExtraFolders } from './folders';
+import { excludedByFile, excludedByFolder, fileMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
 import { TextCache } from './cache';
 import { DEFAULT_EFFECTS, Effects, type CustomImages, type EffectOptions, type LineBlock } from './effects';
 import { stableLineAbove } from './layout';
@@ -26,6 +26,7 @@ const FILTER_WINDOW_MS = 2000;
 interface Settings {
   include: string;
   excludeFolders: string[];
+  excludeFiles: string[];
   ignoreWorkspaceFolders: string[];
   extraFolders: string[];
   maxFiles: number;
@@ -81,6 +82,7 @@ function readSettings(): Settings {
   return {
     include: c.get<string>('include') || '**/*',
     excludeFolders: c.get<string[]>('excludeFolders', []),
+    excludeFiles: c.get<string[]>('excludeFiles', []),
     ignoreWorkspaceFolders: c.get<string[]>('ignoreWorkspaceFolders', []),
     extraFolders: c.get<string[]>('extraFolders', []),
     maxFiles: Math.max(1, c.get<number>('maxFiles', 20000)),
@@ -165,6 +167,7 @@ function scopeChanged(a: Settings, b: Settings): boolean {
     a.maxFileSizeKB !== b.maxFileSizeKB ||
     a.maxFiles !== b.maxFiles ||
     a.excludeFolders.join('|') !== b.excludeFolders.join('|') ||
+    a.excludeFiles.join('|') !== b.excludeFiles.join('|') ||
     a.ignoreWorkspaceFolders.join('|') !== b.ignoreWorkspaceFolders.join('|') ||
     a.extraFolders.join('|') !== b.extraFolders.join('|')
   );
@@ -266,6 +269,7 @@ class Replayer implements vscode.Disposable {
   private roots: Root[] = [];
   private rootPaths: string[] = [];
   private excludeNames = new Set<string>();
+  private excludeFileMatchers: FileMatcher[] = [];
   private replayColumn?: vscode.ViewColumn;
   private readonly subscriptions: vscode.Disposable[] = [];
   private readonly content = new ReplayContent();
@@ -441,7 +445,10 @@ class Replayer implements vscode.Disposable {
   }
 
   private isExcluded(uri: vscode.Uri): boolean {
-    return excludedByFolder(uri.fsPath, this.rootPaths, this.excludeNames);
+    return (
+      excludedByFolder(uri.fsPath, this.rootPaths, this.excludeNames) ||
+      excludedByFile(uri.fsPath, this.rootPaths, this.excludeFileMatchers)
+    );
   }
 
   private disposeWatchers(): void {
@@ -495,6 +502,7 @@ class Replayer implements vscode.Disposable {
     this.disposeWatchers();
     this.cache.clear();
     this.excludeNames = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
+    this.excludeFileMatchers = fileMatchers(this.settings.excludeFiles);
     const roots = await this.resolveRoots();
     if (gen !== this.generation) return;
     this.roots = roots;

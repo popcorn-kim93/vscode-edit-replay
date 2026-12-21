@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.16
+
+- New `excludeFiles` setting: files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder, for example `src/generated/**`. By default it skips lock files and minified files (`package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css`), which installs and builds rewrite as a whole.
+
 ## 0.8.15
 
 - Catch-up now goes by how far replays have fallen behind, not by how many files are waiting: by default twice as fast once the oldest waiting edit has waited 10 seconds, 4 times at 20 and 6 times at 30, so many edits to a single file speed up too. The stage settings are now `catchUp.stage1Seconds` to `catchUp.stage3Seconds`; the `stageNQueued` settings from 0.8.6 are no longer read.

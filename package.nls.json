@@ -7,6 +7,7 @@
   "command.rebuildCache": "Rebuild File Snapshot",
   "config.include": "Glob pattern, relative to each watched folder, of the files to watch.",
   "config.excludeFolders": "Files under folders with these names are not watched (matched against every folder in the path below the watched folder, case-insensitive).",
+  "config.excludeFiles": "Files matching these patterns are not watched. A pattern without / matches the file name in any folder (for example package-lock.json or *.min.js); a pattern with / matches the path from the watched folder (for example src/generated/**). Case is ignored.",
   "config.ignoreWorkspaceFolders": "Names of workspace folders (as shown at the top level of the Explorer) to leave unwatched, for example a large SDK or engine folder in a multi-root workspace. Empty: all folders are watched.",
   "config.extraFolders": "Folders outside the workspace to watch as well, for example a shared source folder next to the project. Use absolute paths, or paths relative to each watched workspace folder such as \"../shared\". Folders that do not exist are skipped. \"include\", \"excludeFolders\" and the filters apply to them too.",
   "config.maxFiles": "Maximum number of files read into the startup snapshot. Files beyond the limit are replayed from their second change.",

@@ -60,6 +60,7 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.maxQueue` | 20 | Most edits that can wait in the queue. Beyond it the oldest are skipped. 0 means no limit |
 | `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
 | `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, … | Folders with these names are not watched |
+| `editReplay.excludeFiles` | `package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css` | Files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder (`src/generated/**`) |
 | `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
 | `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
 | `editReplay.maxFiles` | 20000 | Limit for the startup snapshot |
@@ -138,7 +139,7 @@ By default only the folders of the open workspace are watched. To watch another 
 
 - Absolute paths are watched as they are. A leading `~` stands for your home folder.
 - Relative paths are resolved against each watched workspace folder, so `../shared` in your user settings only applies to projects that have a `shared` folder next to them. Folders that do not exist are skipped.
-- `include`, `excludeFolders`, `maxFiles` and the filters below apply to these folders too.
+- `include`, `excludeFolders`, `excludeFiles`, `maxFiles` and the filters below apply to these folders too.
 
 ### Filtering out source control and bulk changes
 
