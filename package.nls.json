@@ -10,7 +10,7 @@
   "config.excludeFiles": "Files matching these patterns are not watched. A pattern without / matches the file name in any folder (for example package-lock.json or *.min.js); a pattern with / matches the path from the watched folder (for example src/generated/**). Case is ignored.",
   "config.ignoreWorkspaceFolders": "Names of workspace folders (as shown at the top level of the Explorer) to leave unwatched, for example a large SDK or engine folder in a multi-root workspace. Empty: all folders are watched.",
   "config.extraFolders": "Folders outside the workspace to watch as well, for example a shared source folder next to the project. Use absolute paths, or paths relative to each watched workspace folder such as \"../shared\". Folders that do not exist are skipped. \"include\", \"excludeFolders\" and the filters apply to them too.",
-  "config.maxFiles": "Maximum number of files read into the startup snapshot. Files beyond the limit are replayed from their second change.",
+  "config.maxFiles": "Most files kept in the snapshot. When it is full, the file unchanged the longest makes room for the one that just changed; a file not in the snapshot is replayed from its second change.",
   "config.maxFileSizeKB": "Files larger than this are not watched.",
   "config.idleMs": "Edits are replayed only after this many milliseconds without keyboard input. Edits that arrive earlier wait in a queue.",
   "config.catchUp.enabled": "When replays fall behind, play faster to catch up, in the three stages below. A stage starts once the oldest waiting edit has waited that many seconds, however many files it touches, and the fastest stage reached applies. Back to normal speed once replays catch up.",

@@ -357,6 +357,30 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
 }
 
 {
+  const c = new TextCache();
+  c.capacity = 3;
+  assert.deepEqual(c.set('a', 'A'), []);
+  c.set('b', 'B');
+  c.set('c', 'C');
+  assert.deepEqual(c.set('d', 'D'), ['a']);
+  assert.equal(c.has('a'), false);
+  c.touch('b');
+  assert.deepEqual(c.set('e', 'E'), ['c']);
+  c.set('b', 'B2');
+  assert.deepEqual(c.set('f', 'F'), ['d']);
+  assert.equal(c.get('b'), 'B2');
+  assert.equal(c.size, 3);
+
+  const r = new TextCache();
+  for (const k of ['x', 'y', 'z', 'late']) r.set(k, k);
+  r.reorder(['z', 'x', 'y', 'gone']);
+  r.capacity = 2;
+  assert.deepEqual(r.set('new', 'N'), ['z', 'x', 'y']);
+  assert.equal(r.has('late'), true);
+  console.log('ok  스냅샷 상한: 가장 오래 수정되지 않은 파일부터 교체');
+}
+
+{
   const body = Array.from({ length: 60 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
   const total = (p: Pace) => playAll('', body, p).reduce((n, f) => n + f.delayMs, 0);
   const capped = total({ ...pace, maxDurationMs: 2000 });

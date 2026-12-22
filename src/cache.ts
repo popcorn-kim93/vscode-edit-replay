@@ -1,7 +1,8 @@
 import { deflateRawSync, inflateRawSync } from 'zlib';
 
 export class TextCache {
-  private readonly entries = new Map<string, Buffer>();
+  private entries = new Map<string, Buffer>();
+  capacity = Infinity;
 
   get size(): number {
     return this.entries.size;
@@ -16,8 +17,33 @@ export class TextCache {
     return packed === undefined ? undefined : inflateRawSync(packed).toString('utf8');
   }
 
-  set(key: string, text: string): void {
+  set(key: string, text: string): string[] {
+    this.entries.delete(key);
     this.entries.set(key, deflateRawSync(Buffer.from(text, 'utf8'), { level: 1 }));
+    const evicted: string[] = [];
+    while (this.entries.size > this.capacity) {
+      const oldest = this.entries.keys().next().value as string;
+      this.entries.delete(oldest);
+      evicted.push(oldest);
+    }
+    return evicted;
+  }
+
+  touch(key: string): void {
+    const packed = this.entries.get(key);
+    if (packed === undefined) return;
+    this.entries.delete(key);
+    this.entries.set(key, packed);
+  }
+
+  reorder(oldestFirst: readonly string[]): void {
+    const next = new Map<string, Buffer>();
+    for (const key of oldestFirst) {
+      const packed = this.entries.get(key);
+      if (packed !== undefined) next.set(key, packed);
+    }
+    for (const [key, packed] of this.entries) if (!next.has(key)) next.set(key, packed);
+    this.entries = next;
   }
 
   delete(key: string): void {

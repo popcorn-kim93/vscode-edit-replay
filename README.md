@@ -63,7 +63,7 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.excludeFiles` | `package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css` | Files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder (`src/generated/**`) |
 | `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
 | `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
-| `editReplay.maxFiles` | 20000 | Limit for the startup snapshot |
+| `editReplay.maxFiles` | 20000 | Most files kept in the snapshot. When it is full, the file unchanged the longest makes room for the one that just changed |
 | `editReplay.maxFileSizeKB` | 1024 | Larger files are not watched |
 | `editReplay.debounceMs` | 250 | Change notifications for one file within this time are merged |
 
@@ -172,7 +172,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 
 - **Changes made inside VS Code are not replayed.** This covers your own saves and extensions that edit through the VS Code API. Agents built into the editor, such as Copilot agent mode or Cursor's agent, edit this way and already show their own edits.
 - **Files with unsaved edits are skipped.**
-- **Snapshot limit**: a file that was not in the startup snapshot, for example beyond `maxFiles`, is replayed from its second change.
+- **Snapshot limit**: the snapshot keeps at most `maxFiles` files. When it is full, a file that changes takes the place of the one left unchanged the longest, and a file that is not in the snapshot is replayed from its second change.
 - **Encodings**: files that are not UTF-8 are decoded with VS Code's encoding settings (`files.encoding`, `files.autoGuessEncoding`).
 - **Source control filter tested with SVN only**: Git, Mercurial, Plastic SCM and Perforce are supported but not yet tested.
 - **Remote setups untested**: the extension runs where the workspace is, but Remote SSH, WSL and Dev Containers have not been tested yet.

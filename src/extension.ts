@@ -289,6 +289,7 @@ class Replayer implements vscode.Disposable {
   private lastActivity = 0;
   private pumpTimer?: NodeJS.Timeout;
   private preloading = false;
+  private preloadTimes?: Map<string, number>;
   private generation = 0;
   private replaySeq = 0;
   private limitWarned = false;
@@ -502,6 +503,7 @@ class Replayer implements vscode.Disposable {
     const gen = ++this.generation;
     this.disposeWatchers();
     this.cache.clear();
+    this.cache.capacity = this.settings.maxFiles;
     this.excludeNames = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
     this.excludeFileMatchers = fileMatchers(this.settings.excludeFiles);
     const roots = await this.resolveRoots();
@@ -521,6 +523,8 @@ class Replayer implements vscode.Disposable {
 
     this.preloading = true;
     this.updateStatus();
+    const mtimes = new Map<string, number>();
+    this.preloadTimes = mtimes;
     const started = Date.now();
     let count = 0;
     let found = 0;
@@ -543,9 +547,10 @@ class Replayer implements vscode.Disposable {
           if (gen !== this.generation || this.isExcluded(uri)) return;
           const key = cacheKey(uri);
           if (this.cache.has(key)) return;
-          const text = await this.readText(uri);
-          if (text !== undefined && gen === this.generation && !this.cache.has(key)) {
-            this.cache.set(key, text);
+          const read = await this.readFile(uri);
+          if (read && gen === this.generation && !this.cache.has(key)) {
+            this.dropEvicted(this.cache.set(key, read.text));
+            mtimes.set(key, read.mtime);
             count++;
           }
         });
@@ -554,6 +559,8 @@ class Replayer implements vscode.Disposable {
       this.log.error(vscode.l10n.t('Snapshot failed: {0}', String(err)));
     }
     if (gen !== this.generation) return;
+    this.preloadTimes = undefined;
+    this.cache.reorder([...mtimes].sort((a, b) => a[1] - b[1]).map(([key]) => key));
     this.preloading = false;
     this.updateStatus();
     const names = roots.map((r) => r.label).join(', ') || vscode.l10n.t('(none)');
@@ -619,12 +626,21 @@ class Replayer implements vscode.Disposable {
     }
   }
 
+  private dropEvicted(keys: string[]): void {
+    for (const key of keys) this.log.debug(vscode.l10n.t('Snapshot full, left out the file unchanged the longest: {0}', key));
+  }
+
   private async readText(uri: vscode.Uri): Promise<string | undefined> {
+    return (await this.readFile(uri))?.text;
+  }
+
+  private async readFile(uri: vscode.Uri): Promise<{ text: string; mtime: number } | undefined> {
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
         const st = await fs.stat(uri.fsPath);
         if (!st.isFile() || st.size > this.settings.maxFileSizeKB * 1024) return undefined;
-        return await this.decode(uri, await fs.readFile(uri.fsPath));
+        const text = await this.decode(uri, await fs.readFile(uri.fsPath));
+        return text === undefined ? undefined : { text, mtime: st.mtimeMs };
       } catch (err) {
         const code = (err as NodeJS.ErrnoException).code;
         if (code === 'ENOENT') return undefined;
@@ -705,7 +721,9 @@ class Replayer implements vscode.Disposable {
     if (newText === undefined) return;
 
     const oldText = this.cache.has(key) ? this.cache.get(key)! : wasCreated ? '' : undefined;
-    if (oldText !== newText) this.cache.set(key, newText);
+    if (oldText === newText && this.cache.has(key)) this.cache.touch(key);
+    else this.dropEvicted(this.cache.set(key, newText));
+    this.preloadTimes?.delete(key);
 
     const savedAt = this.selfSaves.get(key);
     if (savedAt !== undefined && Date.now() - savedAt < SELF_SAVE_WINDOW_MS) return;
