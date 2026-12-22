@@ -38,6 +38,12 @@ export function catchUpSpeed(behindSeconds: number, stages: CatchUpStage[]): num
 const DELETE_HIGHLIGHT_MS = 600;
 const BACKSPACE_SPEEDUP = 2;
 
+export function oldestSince(first: number, rest: readonly { since: number }[]): number {
+  let oldest = first;
+  for (const p of rest) if (p.since < oldest) oldest = p.since;
+  return oldest;
+}
+
 export function dropLastLine(text: string): string {
   if (text.length <= 1) return '';
   const cut = text.lastIndexOf('\n', text.length - 2);

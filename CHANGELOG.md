@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.8.18
+
+- Fixed: with `maxQueue` set to 0, a burst of well over 100,000 changed files could stop all replays until the window was reloaded.
+
 ## 0.8.17
 
 - New `excludeFiles` setting: files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder, for example `src/generated/**`. By default it skips lock files and minified files (`package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css`), which installs and builds rewrite as a whole.

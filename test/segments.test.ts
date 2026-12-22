@@ -1,6 +1,6 @@
 import { strict as assert } from 'assert';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
-import { buildFrames, catchUpSpeed, estimateMs, type Frame, type Pace } from '../src/frames';
+import { buildFrames, catchUpSpeed, estimateMs, oldestSince, type Frame, type Pace } from '../src/frames';
 import { decodeKnown } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
 import { excludedByFile, excludedByFolder, fileMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
@@ -319,6 +319,15 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   cache.clear();
   assert.equal(cache.size, 0);
   console.log('ok  압축 스냅샷 캐시 (한글 포함 왕복)');
+}
+
+{
+  assert.equal(oldestSince(50, []), 50);
+  assert.equal(oldestSince(50, [{ since: 70 }, { since: 20 }, { since: 40 }]), 20);
+  const huge = Array.from({ length: 300000 }, (_, i) => ({ since: 1000 + i }));
+  huge[123456].since = 5;
+  assert.equal(oldestSince(999, huge), 5);
+  console.log('ok  가장 오래 밀린 시각 (대기 30만 건)');
 }
 
 {

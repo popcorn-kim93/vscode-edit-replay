@@ -3,7 +3,7 @@ import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
-import { buildFrames, catchUpSpeed, type CatchUpStage, type Frame, type Pace } from './frames';
+import { buildFrames, catchUpSpeed, oldestSince, type CatchUpStage, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFile, excludedByFolder, fileMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
@@ -753,8 +753,7 @@ class Replayer implements vscode.Disposable {
     const item = this.queue.shift()!;
     this.playing = true;
     this.playingUri = item.uri;
-    const oldest = Math.min(item.since, ...this.queue.map((p) => p.since));
-    this.playingSpeed = catchUpSpeed((Date.now() - oldest) / 1000, this.settings.catchUp);
+    this.playingSpeed = catchUpSpeed((Date.now() - oldestSince(item.since, this.queue)) / 1000, this.settings.catchUp);
     this.updateStatus();
     this.play(item)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))
