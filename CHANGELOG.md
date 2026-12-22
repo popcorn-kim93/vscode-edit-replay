@@ -1,11 +1,12 @@
 # Changelog
 
-## 0.8.21
+## 0.8.22
 
 - Fixed: with `maxQueue` set to 0, a burst of well over 100,000 changed files could stop all replays until the window was reloaded.
 - The status bar tooltip lists the first 20 waiting files and how many others there are, so a very long queue no longer slows VS Code down. **Show Replay Queue** still lists them all.
 - With `skipBulkChanges` on, telling a bulk change apart stops counting once it reaches the threshold, so tens of thousands of files changing at once, as in a branch switch, no longer freeze the extension for seconds.
 - `maxFiles` now also limits files added after startup. When the snapshot is full, the file left unchanged the longest makes room for the one that just changed, so memory no longer grows over a long session. At startup the snapshot is ordered by each file's last modified time.
+- When more files match than `maxFiles`, the startup snapshot takes the most recently modified ones across all watched folders, instead of whichever were found first. Workspaces within the limit start exactly as before.
 
 ## 0.8.17
 

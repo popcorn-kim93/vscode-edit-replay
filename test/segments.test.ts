@@ -5,7 +5,7 @@ import { decodeKnown, previewList } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
 import { excludedByFile, excludedByFolder, fileMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
-import { TextCache } from '../src/cache';
+import { newest, TextCache } from '../src/cache';
 import { burstBox, burstCss, burstSize, burstSvg, burstTuning, jitter, PRESETS, randomScale, restartable, svgDataUri } from '../src/particles';
 import { blockExtent, stableLineAbove, visualColumn } from '../src/layout';
 import { imageCandidates, loadImage, MAX_IMAGE_BYTES } from '../src/images';
@@ -378,6 +378,18 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   assert.deepEqual(r.set('new', 'N'), ['z', 'x', 'y']);
   assert.equal(r.has('late'), true);
   console.log('ok  스냅샷 상한: 가장 오래 수정되지 않은 파일부터 교체');
+}
+
+{
+  const files = [{ f: 'a', mtime: 30 }, { f: 'b', mtime: 10 }, { f: 'c', mtime: 50 }, { f: 'd', mtime: 20 }, { f: 'e', mtime: 40 }];
+  assert.deepEqual(newest(files, 3).map((x) => x.f).sort(), ['a', 'c', 'e']);
+  assert.deepEqual(newest(files, 10).map((x) => x.f), ['a', 'b', 'c', 'd', 'e']);
+  assert.equal(files[0].f, 'a');
+  const many = Array.from({ length: 100000 }, (_, i) => ({ mtime: (i * 7919) % 100000 }));
+  const top = newest(many, 50000);
+  assert.equal(top.length, 50000);
+  assert.ok(top.every((x) => x.mtime >= 50000));
+  console.log('ok  시작 스캔: 최근 수정 파일 우선 선택');
 }
 
 {

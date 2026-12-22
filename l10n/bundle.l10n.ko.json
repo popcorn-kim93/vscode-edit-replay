@@ -7,7 +7,7 @@
   "Snapshot failed: {0}": "스냅샷 생성 실패: {0}",
   "(none)": "(없음)",
   "Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms": "감시 폴더: {0} / 스냅샷 {1}개, 압축 {2}MB / {3}ms",
-  "Edit Replay: only the first {0} files were snapshotted. Edits to other files replay from their second change. Exclude large folders or raise \"maxFiles\".": "수정 재생: 파일 {0}개까지만 스냅샷을 만들었습니다. 나머지 파일은 두 번째 수정부터 재생됩니다. 큰 폴더를 제외하거나 \"maxFiles\"를 늘리세요.",
+  "Edit Replay: {0} files match, more than \"maxFiles\" ({1}). The {1} most recently modified are in the snapshot. Another file takes the place of the one unchanged the longest when it changes, and replays from its second change.": "수정 재생: 감시 대상 파일이 {0}개로 \"maxFiles\"({1})보다 많습니다. 최근 수정된 {1}개를 스냅샷에 담았습니다. 다른 파일은 바뀔 때 가장 오래 수정되지 않은 파일과 교체되고, 두 번째 수정부터 재생합니다.",
   "Open Settings": "설정 열기",
   "Extra folder is already watched: {0}": "추가 폴더는 이미 감시 중이라 건너뜀: {0}",
   "Extra folder not found, skipped: {0}": "추가 폴더가 없어 건너뜀: {0}",

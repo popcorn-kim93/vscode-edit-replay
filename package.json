@@ -2,7 +2,7 @@
   "name": "vscode-edit-replay",
   "displayName": "Edit Replay - Typing Animation",
   "description": "%description%",
-  "version": "0.8.21",
+  "version": "0.8.22",
   "publisher": "GamnaBit",
   "license": "MIT",
   "repository": {

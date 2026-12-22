@@ -7,7 +7,7 @@ import { buildFrames, catchUpSpeed, oldestSince, type CatchUpStage, type Frame, 
 import { decodeKnown, finishText, previewList } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFile, excludedByFolder, fileMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
-import { TextCache } from './cache';
+import { newest, TextCache } from './cache';
 import { DEFAULT_EFFECTS, Effects, type CustomImages, type EffectOptions, type LineBlock } from './effects';
 import { stableLineAbove } from './layout';
 import { PRESETS } from './particles';
@@ -527,34 +527,29 @@ class Replayer implements vscode.Disposable {
     this.preloadTimes = mtimes;
     const started = Date.now();
     let count = 0;
-    let found = 0;
-    let limited = false;
+    let total = 0;
     try {
-      for (const root of roots) {
-        const remaining = this.settings.maxFiles - found;
-        if (remaining <= 0) {
-          limited = true;
-          break;
-        }
-        const uris = await vscode.workspace.findFiles(
-          new vscode.RelativePattern(root.base, this.settings.include),
-          this.excludeGlob(),
-          remaining,
-        );
-        found += uris.length;
-        if (uris.length >= remaining) limited = true;
-        await forEachLimit(uris, PRELOAD_CONCURRENCY, async (uri) => {
-          if (gen !== this.generation || this.isExcluded(uri)) return;
-          const key = cacheKey(uri);
-          if (this.cache.has(key)) return;
-          const read = await this.readFile(uri);
-          if (read && gen === this.generation && !this.cache.has(key)) {
-            this.dropEvicted(this.cache.set(key, read.text));
-            mtimes.set(key, read.mtime);
-            count++;
-          }
-        });
+      const limit = this.settings.maxFiles;
+      let { uris, capped } = await this.listFiles(roots, limit + 1);
+      if (gen !== this.generation) return;
+      if (capped || uris.length > limit) {
+        uris = (await this.listFiles(roots)).uris;
+        if (gen !== this.generation) return;
+        total = uris.length;
+        if (uris.length > limit) uris = await this.mostRecent(uris, limit, gen);
+        if (gen !== this.generation) return;
       }
+      await forEachLimit(uris, PRELOAD_CONCURRENCY, async (uri) => {
+        if (gen !== this.generation) return;
+        const key = cacheKey(uri);
+        if (this.cache.has(key)) return;
+        const read = await this.readFile(uri);
+        if (read && gen === this.generation && !this.cache.has(key)) {
+          this.dropEvicted(this.cache.set(key, read.text));
+          mtimes.set(key, read.mtime);
+          count++;
+        }
+      });
     } catch (err) {
       this.log.error(vscode.l10n.t('Snapshot failed: {0}', String(err)));
     }
@@ -568,12 +563,50 @@ class Replayer implements vscode.Disposable {
     this.log.info(
       vscode.l10n.t('Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms', names, count, megabytes, Date.now() - started),
     );
-    if (limited) this.warnLimit();
+    if (total > this.settings.maxFiles) this.warnLimit(total);
   }
 
-  private warnLimit(): void {
+  private async listFiles(roots: readonly Root[], max?: number): Promise<{ uris: vscode.Uri[]; capped: boolean }> {
+    const uris: vscode.Uri[] = [];
+    const seen = new Set<string>();
+    let capped = false;
+    for (const root of roots) {
+      const remaining = max === undefined ? undefined : max - uris.length;
+      if (remaining !== undefined && remaining <= 0) {
+        capped = true;
+        break;
+      }
+      const found = await vscode.workspace.findFiles(new vscode.RelativePattern(root.base, this.settings.include), this.excludeGlob(), remaining);
+      if (remaining !== undefined && found.length >= remaining) capped = true;
+      for (const uri of found) {
+        const key = cacheKey(uri);
+        if (seen.has(key) || this.isExcluded(uri)) continue;
+        seen.add(key);
+        uris.push(uri);
+      }
+    }
+    return { uris, capped };
+  }
+
+  private async mostRecent(uris: readonly vscode.Uri[], limit: number, gen: number): Promise<vscode.Uri[]> {
+    const maxBytes = this.settings.maxFileSizeKB * 1024;
+    const stamped: Array<{ uri: vscode.Uri; mtime: number }> = [];
+    await forEachLimit(uris, PRELOAD_CONCURRENCY, async (uri) => {
+      if (gen !== this.generation) return;
+      try {
+        const st = await fs.stat(uri.fsPath);
+        if (st.isFile() && st.size <= maxBytes) stamped.push({ uri, mtime: st.mtimeMs });
+      } catch {
+        return;
+      }
+    });
+    return newest(stamped, limit).map((s) => s.uri);
+  }
+
+  private warnLimit(total: number): void {
     const message = vscode.l10n.t(
-      'Edit Replay: only the first {0} files were snapshotted. Edits to other files replay from their second change. Exclude large folders or raise "maxFiles".',
+      'Edit Replay: {0} files match, more than "maxFiles" ({1}). The {1} most recently modified are in the snapshot. Another file takes the place of the one unchanged the longest when it changes, and replays from its second change.',
+      total,
       this.settings.maxFiles,
     );
     this.log.warn(message);

@@ -162,7 +162,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 
 ## How it works
 
-- At startup the extension reads the watched files into memory once, as the "before" snapshot. The snapshot is kept compressed, at about a third of the size of the files.
+- At startup the extension reads the watched files into memory once, as the "before" snapshot. The snapshot is kept compressed, at about a third of the size of the files. When more files match than `maxFiles`, the most recently modified ones are read.
 - After that it relies on the operating system's file change notifications. Only the file that changed is compared, and nothing is polled.
 - The replay starts after the file has been written, so it appears about half a second after the actual edit.
 - The extension never writes to your files and never uses the network.

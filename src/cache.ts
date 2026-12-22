@@ -1,5 +1,9 @@
 import { deflateRawSync, inflateRawSync } from 'zlib';
 
+export function newest<T extends { mtime: number }>(items: readonly T[], limit: number): T[] {
+  return items.length <= limit ? items.slice() : items.slice().sort((a, b) => b.mtime - a.mtime).slice(0, limit);
+}
+
 export class TextCache {
   private entries = new Map<string, Buffer>();
   capacity = Infinity;
