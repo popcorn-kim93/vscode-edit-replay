@@ -59,10 +59,11 @@ export class ChangeLog {
     return i < this.vcs.length && this.vcs[i] <= to;
   }
 
-  filesBetween(from: number, to: number): number {
+  filesBetween(from: number, to: number, enough = Infinity): number {
     const keys = new Set<string>();
     for (let i = lowerBound(this.files, from, (e) => e.at); i < this.files.length && this.files[i].at <= to; i++) {
       keys.add(this.files[i].key);
+      if (keys.size >= enough) break;
     }
     return keys.size;
   }
@@ -71,7 +72,7 @@ export class ChangeLog {
     const from = at - options.windowMs;
     const to = at + options.windowMs;
     if (options.skipSourceControl && this.sourceControlBetween(from, to)) return 'sourceControl';
-    if (options.bulkThreshold > 0 && this.filesBetween(from, to) >= options.bulkThreshold) return 'bulk';
+    if (options.bulkThreshold > 0 && this.filesBetween(from, to, options.bulkThreshold) >= options.bulkThreshold) return 'bulk';
     return undefined;
   }
 

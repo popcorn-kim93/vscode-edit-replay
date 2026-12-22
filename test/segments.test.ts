@@ -342,6 +342,21 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
 }
 
 {
+  const opts = { windowMs: 2000, skipSourceControl: false, bulkThreshold: 50 };
+  const burst = new ChangeLog();
+  for (let i = 0; i < 100000; i++) burst.recordFile(`f${i}`, 100000 + Math.floor(i / 100));
+  assert.equal(burst.filesBetween(98000, 102000), 100000);
+  assert.equal(burst.filesBetween(98000, 102000, 50), 50);
+  const started = Date.now();
+  for (let i = 0; i < 20000; i++) assert.equal(burst.skipReason(100000 + (i % 1000), opts), 'bulk');
+  assert.ok(Date.now() - started < 3000, `대량 판정 2만 번이 ${Date.now() - started}ms`);
+  const few = new ChangeLog();
+  for (let i = 0; i < 49; i++) few.recordFile(`f${i}`, 1000);
+  assert.equal(few.skipReason(1000, opts), undefined);
+  console.log('ok  대량 변경 판정 조기 종료 (10만 건 동시 변경)');
+}
+
+{
   const body = Array.from({ length: 60 }, (_, i) => `int32 Value${i} = Compute(${i});`).join('\n') + '\n';
   const total = (p: Pace) => playAll('', body, p).reduce((n, f) => n + f.delayMs, 0);
   const capped = total({ ...pace, maxDurationMs: 2000 });
