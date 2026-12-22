@@ -35,6 +35,7 @@
   "Replaying · {0} queued": "재생 중 · 대기 {0}건",
   "Replaying: {0}": "재생 중: {0}",
   "{0} queued:": "대기 {0}건:",
+  "…and {0} more": "…외 {0}건",
   "Plays when you stop typing. Click to open the queue": "입력이 멈추면 재생합니다. 클릭하면 대기 목록을 엽니다",
   "Click to open the queue": "클릭하면 대기 목록을 엽니다",
   "Catching up: {0}x faster": "밀린 만큼 {0}배 빠르게 재생 중",

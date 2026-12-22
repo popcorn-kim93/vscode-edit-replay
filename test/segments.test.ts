@@ -1,7 +1,7 @@
 import { strict as assert } from 'assert';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
 import { buildFrames, catchUpSpeed, estimateMs, oldestSince, type Frame, type Pace } from '../src/frames';
-import { decodeKnown } from '../src/text';
+import { decodeKnown, previewList } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
 import { excludedByFile, excludedByFolder, fileMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
@@ -328,6 +328,17 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   huge[123456].since = 5;
   assert.equal(oldestSince(999, huge), 5);
   console.log('ok  가장 오래 밀린 시각 (대기 30만 건)');
+}
+
+{
+  assert.deepEqual(previewList([1, 2, 3], 5), { shown: [1, 2, 3], more: 0 });
+  assert.deepEqual(previewList([1, 2, 3], 3), { shown: [1, 2, 3], more: 0 });
+  const big = Array.from({ length: 50000 }, (_, i) => i);
+  const p = previewList(big, 20);
+  assert.equal(p.shown.length, 20);
+  assert.equal(p.shown[19], 19);
+  assert.equal(p.more, 49980);
+  console.log('ok  툴팁 대기 목록 줄이기');
 }
 
 {

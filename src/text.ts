@@ -1,5 +1,9 @@
 import { normalizeEol } from './diffSegments';
 
+export function previewList<T>(items: readonly T[], max: number): { shown: T[]; more: number } {
+  return items.length <= max ? { shown: items.slice(), more: 0 } : { shown: items.slice(0, max), more: items.length - max };
+}
+
 export function finishText(text: string): string | undefined {
   if (text.includes('\0')) return undefined;
   return normalizeEol(text);

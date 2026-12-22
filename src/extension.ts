@@ -4,7 +4,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
 import { buildFrames, catchUpSpeed, oldestSince, type CatchUpStage, type Frame, type Pace } from './frames';
-import { decodeKnown, finishText } from './text';
+import { decodeKnown, finishText, previewList } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFile, excludedByFolder, fileMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
 import { TextCache } from './cache';
@@ -18,6 +18,7 @@ const ENABLED_KEY = 'enabled';
 const SELF_SAVE_WINDOW_MS = 3000;
 const PRELOAD_CONCURRENCY = 32;
 const FRAME_WAIT_MS = 500;
+const QUEUE_TOOLTIP_MAX = 20;
 const HOLD_MS = 1200;
 const FADE_STEP_MS = 200;
 const FADE_ALPHAS = [0.2, 0.13, 0.07, 0.03];
@@ -1069,7 +1070,9 @@ class Replayer implements vscode.Disposable {
     const lines: string[] = [];
     if (this.queue.length > 0) {
       lines.push(vscode.l10n.t('{0} queued:', this.queue.length));
-      lines.push(...this.queue.map((p, i) => `${i + 1}. ${vscode.workspace.asRelativePath(p.uri)}`));
+      const { shown, more } = previewList(this.queue, QUEUE_TOOLTIP_MAX);
+      lines.push(...shown.map((p, i) => `${i + 1}. ${vscode.workspace.asRelativePath(p.uri)}`));
+      if (more > 0) lines.push(vscode.l10n.t('…and {0} more', more));
     }
     if (this.dropped > 0) lines.push(vscode.l10n.t('Queue full: skipped the {0} oldest (editReplay.maxQueue)', this.dropped));
     return lines;
