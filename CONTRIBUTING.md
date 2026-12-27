@@ -43,3 +43,15 @@ code --install-extension vscode-edit-replay-<version>.vsix
 | `test/` | Unit tests |
 
 User-facing strings go through `vscode.l10n.t()` in code and `%key%` entries in `package.json`. Add the Korean text to `l10n/bundle.l10n.ko.json` or `package.nls.ko.json` when you add a string.
+
+## Maintainer workflow
+
+The optional Windows scripts run from a Perforce project folder. Contributors using Git directly can use the build instructions above. Maintainers need Node 22+, Git, an authenticated GitHub CLI with push and workflow access, and a synced P4 client. The scripts keep a separate, clean Git clone under `%LOCALAPPDATA%\EditReplay\github`. Leave that clone on main. Every file in this project's submitted snapshot is intended for publication.
+
+1. Open only project files in one numbered P4 changelist. Review additions and deletions. With no pending work, omit `-Change` to mirror submitted changes.
+2. Use `.\scripts\sync.ps1 -Change 1234 -Message "Explain the change" -DryRun` to validate the candidate in a temporary folder. Omit `-DryRun` to submit that CL and push main without publishing.
+3. To release, put notes under `## Unreleased` at the top of CHANGELOG.md. Run `.\scripts\release.ps1 -Change 1234 -Bump minor` in place of sync. Choose patch (default), minor, major or `-Version x.y.z`. Use `-DryRun` to preview the new version without submitting or pushing.
+4. The script checks the Git history against P4, tests and packages the candidate, then submits it. It exports the submitted revision again and compares its Git tree with the tested tree before pushing main and the version tag atomically. A release with only submitted edits creates a dedicated version CL if needed.
+5. Publish builds a single VSIX, checks both registries, and attaches that file and its checksum to the GitHub release. Marketplace uses OIDC. Open VSX uses trusted publishing or the configured OVSX_PAT secret. The manual **Editor checks** workflow exercises the package in isolated Cursor and code-server hosts.
+
+If submission succeeded but the push failed, retry without `-Change` using the same explicit `-Version`. Once the tag exists, use **Re-run failed jobs** on its Publish run. Never move a published tag. If the dedicated clone or the remote diverges, reconcile those edits before retrying.

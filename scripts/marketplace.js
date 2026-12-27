@@ -1,48 +1,53 @@
-const fs = require('fs');
+const fs = require('node:fs');
+const { setTimeout: sleep } = require('node:timers/promises');
 const { publisher, name, version } = require('../package.json');
 
-const id = `${publisher}.${name}`;
-const command = process.argv[2];
+const id = publisher + '.' + name;
+const [command, registry = 'marketplace'] = process.argv.slice(2);
 
-async function listedVersions() {
-  const res = await fetch('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {
-    method: 'POST',
+async function listed() {
+  const signal = AbortSignal.timeout(15000);
+  if (registry === 'openvsx') {
+    const response = await fetch('https://open-vsx.org/api/' + publisher + '/' + name, { signal });
+    if (response.status === 404) return false;
+    if (!response.ok) throw Error('Open VSX HTTP ' + response.status);
+    const extension = await response.json();
+    return extension.version === version || Object.hasOwn(extension.allVersions || {}, version);
+  }
+  const response = await fetch('https://marketplace.visualstudio.com/_apis/public/gallery/extensionquery', {
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json;api-version=7.2-preview.1' },
     body: JSON.stringify({ filters: [{ criteria: [{ filterType: 7, value: id }] }], flags: 1 }),
   });
-  if (!res.ok) return [];
-  const ext = (await res.json()).results?.[0]?.extensions?.[0];
-  return ext ? ext.versions.map((v) => v.version) : [];
+  if (!response.ok) throw Error('Marketplace HTTP ' + response.status);
+  const extension = (await response.json()).results[0].extensions[0];
+  return !!extension?.versions.some((v) => v.version === version);
 }
 
-async function check() {
-  const listed = (await listedVersions().catch(() => [])).includes(version);
-  console.log(listed ? `${id} ${version} is already on the Marketplace, the upload is skipped.` : `${id} ${version} is not on the Marketplace yet.`);
-  if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, `listed=${listed}\n`);
-}
-
-async function wait() {
-  const limitMinutes = Number(process.env.WAIT_MINUTES || 20);
-  const started = Date.now();
+async function main() {
+  if (!['marketplace', 'openvsx'].includes(registry) || !['check', 'wait'].includes(command)) {
+    throw Error('Usage: node scripts/marketplace.js check|wait marketplace|openvsx');
+  }
+  const deadline = Date.now() + (command === 'check' ? 60000 : 20 * 60000);
+  const label = [registry, id, version].join(' ');
   for (;;) {
-    const versions = await listedVersions().catch(() => []);
-    const listed = versions.join(', ') || 'none';
-    if (versions.includes(version)) {
-      console.log(`${id} ${version} is live on the Marketplace.`);
-      return;
+    try {
+      const live = await listed();
+      console.log(label, live ? 'listed' : 'not yet listed');
+      if (command === 'check') {
+        if (process.env.GITHUB_OUTPUT) fs.appendFileSync(process.env.GITHUB_OUTPUT, 'listed=' + live + '\n');
+        return;
+      }
+      if (live) return;
+    } catch (err) {
+      console.warn(label, err.message);
     }
-    if (Date.now() - started > limitMinutes * 60000) {
-      console.log(`::error::${id} ${version} is not on the Marketplace after ${limitMinutes} minutes (listed: ${listed}). The upload was accepted but validation did not pass: check the publisher hub.`);
-      process.exit(1);
-    }
-    console.log(`Waiting for ${version} to pass validation (listed: ${listed})`);
-    await new Promise((r) => setTimeout(r, 30000));
+    if (Date.now() >= deadline) throw Error('Could not verify ' + label + '. Check the registry and retry the failed job.');
+    await sleep(command === 'check' ? 5000 : 15000);
   }
 }
 
-const commands = { check, wait };
-if (!commands[command]) {
-  console.error('Usage: node scripts/marketplace.js check|wait');
-  process.exit(2);
-}
-commands[command]();
+main().catch((err) => {
+  console.error(err.message);
+  process.exitCode = 1;
+});

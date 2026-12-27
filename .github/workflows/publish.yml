@@ -8,38 +8,115 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  package:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Check tag, package versions and changelog
+        run: node scripts/release-info.js > "$RUNNER_TEMP/release-notes.md"
+      - run: npm ci
+      - run: npm test
+      - run: npm run package
+      - name: Verify the package name and record its checksum
+        run: |
+          file="vscode-edit-replay-${GITHUB_REF_NAME#v}.vsix"
+          test -s "$file"
+          sha256sum "$file" > SHA256SUMS
+          mv "$RUNNER_TEMP/release-notes.md" release-notes.md
+      - uses: actions/upload-artifact@v6
+        with:
+          name: distribution-${{ github.run_id }}
+          overwrite: true
+          path: |
+            *.vsix
+            SHA256SUMS
+            release-notes.md
+          if-no-files-found: error
+
   publish:
+    needs: package
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        registry: [marketplace, openvsx]
     permissions:
       contents: read
       id-token: write
     steps:
       - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v6
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
-      - run: npm test
-      - run: npm run package
-      - name: Check the Marketplace for this version
-        id: marketplace
-        run: node scripts/marketplace.js check
+      - run: npm ci --ignore-scripts
+      - uses: actions/download-artifact@v6
+        with:
+          name: distribution-${{ github.run_id }}
+          path: distribution
+      - run: cd distribution && sha256sum -c SHA256SUMS
+      - name: Check for an existing listing
+        id: listing
+        run: node scripts/marketplace.js check ${{ matrix.registry }}
       - name: Publish to Visual Studio Marketplace
-        if: steps.marketplace.outputs.listed != 'true'
-        run: npx vsce publish --oidc --no-dependencies --skip-duplicate --packagePath *.vsix
-      - name: Wait until the Marketplace lists the new version
-        run: node scripts/marketplace.js wait
+        if: matrix.registry == 'marketplace' && steps.listing.outputs.listed != 'true'
+        run: npx --no-install vsce publish --oidc --no-dependencies --skip-duplicate --packagePath distribution/*.vsix
       - name: Publish to Open VSX
-        if: ${{ !cancelled() }}
+        if: matrix.registry == 'openvsx' && steps.listing.outputs.listed != 'true'
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [ -n "$OVSX_PAT" ]; then
-            npx ovsx publish *.vsix --skip-duplicate -p "$OVSX_PAT"
+            npx --no-install ovsx publish distribution/*.vsix --skip-duplicate -p "$OVSX_PAT"
           else
             unset OVSX_PAT
-            npx ovsx publish *.vsix --skip-duplicate --trusted-publishing
+            npx --no-install ovsx publish distribution/*.vsix --skip-duplicate --trusted-publishing
           fi
+      - name: Verify public listing
+        run: node scripts/marketplace.js wait ${{ matrix.registry }}
+
+  release:
+    needs: [package, publish]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v6
+        with:
+          name: distribution-${{ github.run_id }}
+      - name: Attach the published VSIX and checksum to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          tag="$GITHUB_REF_NAME"
+          file="vscode-edit-replay-${tag#v}.vsix"
+          if gh release view "$tag" >/dev/null 2>&1; then
+            for asset in "$file" SHA256SUMS; do
+              if gh release view "$tag" --json assets --jq '.assets[].name' | grep -Fx "$asset"; then
+                gh release download "$tag" --pattern "$asset" --dir existing
+                cmp "$asset" "existing/$asset"
+              else
+                gh release upload "$tag" "$asset"
+              fi
+            done
+          else
+            gh release create "$tag" "$file" SHA256SUMS --verify-tag --title "Edit Replay $tag" --notes-file release-notes.md
+          fi
+          gh release view "$tag" --json url,assets --jq '{url, files: [.assets[].name]}'
