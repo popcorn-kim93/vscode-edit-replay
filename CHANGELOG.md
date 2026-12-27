@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.0
+
+- Exclude folders by path relative to each watched root. Add `Source/Generated`, `./Cache` or `Plugins/*/Gen` to `editReplay.excludeFolders`. Plain names still match at every depth, and both slash styles work.
+- Skip only the current replay with the new status bar button, the queue or **Edit Replay: Skip Current Replay**. Closing the replay tab now keeps the waiting edits.
+- When the same file changes again during playback, you can skip the current replay and remove that file's waiting edit together. New changes to the file still replay. The **×** next to a waiting file removes only that entry.
+- **Stop Replay and Clear Queue** still stops everything. Skipping also interrupts the wait for document updates and the final highlight.
+
 ## 0.8.22
 
 - Fixed: with `maxQueue` set to 0, a burst of well over 100,000 changed files could stop all replays until the window was reloaded.
