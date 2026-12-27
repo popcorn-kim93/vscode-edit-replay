@@ -1,0 +1,44 @@
+name: Editor checks
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm test && npm run package
+      - name: Package the local test probe
+        run: |
+          workspace="$PWD"
+          cd "$(node test/prepare-host.cjs)/probe"
+          "$workspace/node_modules/.bin/vsce" package --no-dependencies --allow-missing-repository --skip-license --out "$workspace/probe.vsix"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: editor-checks
+          path: '*.vsix'
+          if-no-files-found: error
+  smoke:
+    needs: package
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        editor: [cursor, code-server]
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v6
+        with:
+          name: editor-checks
+      - run: bash test/editor-linux.sh ${{ matrix.editor }}

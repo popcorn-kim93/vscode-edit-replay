@@ -36,8 +36,46 @@ function relativeParts(filePath: string, roots: readonly string[]): string[] {
   return rel.split(/[\\/]/);
 }
 
-export function excludedByFolder(filePath: string, roots: readonly string[], names: ReadonlySet<string>): boolean {
-  return relativeParts(filePath, roots).some((seg) => names.has(seg.toLowerCase()));
+export interface FolderMatchers {
+  names: Set<string>;
+  paths: RegExp[];
+  searchExclude?: string;
+}
+
+export function folderMatchers(entries: readonly string[]): FolderMatchers {
+  const names = new Set<string>();
+  const paths: RegExp[] = [];
+  const simple: string[] = [];
+  for (const raw of entries) {
+    if (typeof raw !== 'string') continue;
+    const entry = raw.trim().replace(/\\/g, '/');
+    if (!entry || entry === '.' || entry === '..') continue;
+    if (!entry.includes('/')) {
+      names.add(entry.toLowerCase());
+      // Only plain names can safely be pruned at every depth by findFiles.
+      if (/^[\w.-]+$/.test(entry)) simple.push(entry);
+      continue;
+    }
+    const parts = entry.split('/').filter((p) => p && p !== '.');
+    if (!parts.length || parts.includes('..') || /^[a-z]:$/i.test(parts[0])) continue;
+    try {
+      paths.push(globToRegExp(parts.join('/') + '/**'));
+    } catch {
+      // Ignore malformed character classes as we do for excludeFiles.
+    }
+  }
+  const group = simple.length > 1 ? '{' + simple.join(',') + '}' : simple[0];
+  return { names, paths, searchExclude: group ? '**/' + group + '/**' : undefined };
+}
+
+export function excludedByFolder(filePath: string, roots: readonly string[], rules: FolderMatchers): boolean {
+  const parts = relativeParts(filePath, roots);
+  for (let i = 0; i < parts.length - 1; i++) {
+    if (rules.names.has(parts[i].toLowerCase())) return true;
+  }
+  if (!rules.paths.length) return false;
+  const rel = parts.join('/');
+  return rules.paths.some((pattern) => pattern.test(rel));
 }
 
 export interface FileMatcher {

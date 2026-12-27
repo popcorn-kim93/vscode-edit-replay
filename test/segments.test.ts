@@ -3,7 +3,7 @@ import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
 import { buildFrames, catchUpSpeed, estimateMs, oldestSince, type Frame, type Pace } from '../src/frames';
 import { decodeKnown, previewList } from '../src/text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filters';
-import { excludedByFile, excludedByFolder, fileMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
+import { excludedByFile, excludedByFolder, fileMatchers, folderMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
 import { newest, TextCache } from '../src/cache';
 import { burstBox, burstCss, burstSize, burstSvg, burstTuning, jitter, PRESETS, randomScale, restartable, svgDataUri } from '../src/particles';
@@ -258,7 +258,7 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   assert.deepEqual(resolveExtraFolders(['sub'], [proj, shared], home), [path.join(proj, 'sub'), path.join(shared, 'sub')]);
   assert.deepEqual(resolveExtraFolders(['sub'], [], home), []);
 
-  const names = new Set(['build', 'node_modules']);
+  const names = folderMatchers(['build', 'node_modules']);
   const inBuild = path.resolve('/build/app');
   assert.equal(excludedByFolder(path.join(inBuild, 'src', 'a.ts'), [inBuild], names), false);
   assert.equal(excludedByFolder(path.join(inBuild, 'build', 'a.ts'), [inBuild], names), true);
@@ -266,6 +266,29 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   assert.equal(excludedByFolder(path.join(work, 'build', 'a.ts'), [proj], names), true);
   assert.equal(excludedByFolder(path.join(proj, 'build', 'x', 'a.ts'), [work, path.join(proj, 'build')], names), false);
   console.log('ok  추가 폴더 경로 해석·제외 폴더 판정');
+}
+
+{
+  const root = path.resolve('/work/project');
+  const extra = path.resolve('/shared');
+  const rules = folderMatchers(['build', 'Source/Generated', './Cache', 'Tools\\Output\\', 'Plugins/*/Gen', '**/Vendor', '../bad', '/']);
+  const ex = (p: string, base = root) => excludedByFolder(path.join(base, p), [root, extra], rules);
+  assert.equal(rules.searchExclude, '**/build/**');
+  assert.equal(ex('Source/Generated/a.ts'), true);
+  assert.equal(ex('source/generated/sub/b.ts', extra), true);
+  assert.equal(ex('Plugins/Source/Generated/b.ts'), false);
+  assert.equal(ex('Source/GeneratedExtra/c.ts'), false);
+  assert.equal(ex('Source/Generated'), false);
+  assert.equal(ex('x/build/a.ts'), true);
+  assert.equal(ex('Cache/a.ts'), true);
+  assert.equal(ex('sub/Cache/a.ts'), false);
+  assert.equal(ex('Tools/Output/deep/a.ts'), true);
+  assert.equal(ex('Plugins/Foo/Gen/a.ts'), true);
+  assert.equal(ex('Plugins/Foo/Bar/Gen/a.ts'), false);
+  assert.equal(ex('Vendor/a.ts'), true);
+  assert.equal(ex('a/b/Vendor/c.ts'), true);
+  assert.equal(excludedByFolder(path.join(root, 'Source/Generated/a.ts'), [root, path.join(root, 'Source')], rules), false);
+  console.log('ok  감시 루트별 상대 폴더·구분자·패턴·동명 경로 구분');
 }
 
 {

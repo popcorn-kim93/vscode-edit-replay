@@ -4,16 +4,25 @@ Bug reports and pull requests are welcome.
 
 ## Building from source
 
-Requirements: Node.js 20 or later.
+Requirements: Node.js 22 or later.
 
 ```
-npm install
+npm ci
 npm test            # unit tests for the diff and frame logic
 npm run typecheck
 npm run package     # builds dist/extension.js and the .vsix
 ```
 
 To try your changes, open this folder in VS Code and press `F5`. A new VS Code window starts with the extension loaded from source.
+
+To run the desktop host test in an isolated workspace after building, use PowerShell:
+
+```powershell
+$root = node test/prepare-host.cjs
+code --user-data-dir="$root/user" --extensions-dir="$root/extensions" --disable-extensions --disable-workspace-trust --extensionDevelopmentPath="$PWD" --extensionTestsPath="$PWD/test/host.cjs" "$root/project"
+```
+
+The test writes only to its generated fixture. It checks real watcher events, relative exclusions, same-file edits during playback, tab close and queue preservation.
 
 Install a built package with:
 

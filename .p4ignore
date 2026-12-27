@@ -1,0 +1,10 @@
+.git/
+node_modules/
+dist/
+out-test/
+*.vsix
+*.vsixmanifest
+.env
+.env.*
+*.log
+.vscode-test/

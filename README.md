@@ -1,5 +1,7 @@
 # Edit Replay
 
+[Visual Studio Marketplace](https://marketplace.visualstudio.com/items?itemName=GamnaBit.vscode-edit-replay) · [Open VSX](https://open-vsx.org/extension/GamnaBit/vscode-edit-replay) · [Download VSIX](https://github.com/popcorn-kim93/vscode-edit-replay/releases/latest)
+
 Nobody here still writes code by hand, right? In this great age of AI, people no longer type code. I work with code on the left and an AI agent on the right, and my left screen is as good as dead. The AI is busy fixing code while my left window stays way too quiet! I only chat with the AI, but I thought it would be fun if, to anyone looking over, it seemed like I was hard at work coding. So I made this.
 
 The idea is simple. When a file changes outside the editor rather than inside it, Edit Replay notices and replays the change as a typing animation. I meant it to show only the AI's edits, but when files in a watched folder change some other way, such as a source control update, those replay too. Not quite what I intended... but I don't mind it, so I kept it as a feature.
@@ -29,12 +31,16 @@ Anyway, thanks, and have fun with it!
 2. Let your AI agent, or any other tool, edit files in the open workspace.
 3. Watch the replay. If you are typing, the status bar shows **N queued**. Click it to open the queue, where you can play now, pick a file to play next, remove one or clear them all. While a replay plays, it shows **Replaying · N queued**; hover over it to see the waiting files in order. When replays fall behind, they speed up to catch up.
 
+Use the step-over button on the status bar to skip just the current replay. Closing the replay tab does the same. Open the queue to skip the playing file, remove a waiting edit with **×**, or move one to the front by selecting it. If another edit to the playing file is already waiting, you can also skip both together. Future edits still replay.
+
 Commands (Command Palette, `Edit Replay:`):
 
 | Command | What it does |
 |---|---|
 | Turn On/Off | Turns replay on or off (`Ctrl+Alt+R`). The state is kept per machine. |
 | Play Queued Edits Now | Plays waiting edits without waiting for you to pause. |
+| Skip Current Replay | Moves on to the next edit, keeping every waiting edit. |
+| Skip Current Replay and Remove Queued Edits for This File | Also removes pending replays of this file. Other files keep their order. |
 | Stop Replay and Clear Queue | Stops the current replay and drops waiting edits. |
 | Show Replay Queue | Lists the waiting edits: pick one to play next, remove one, or clear them. Clicking the queue in the status bar opens it too. |
 | Rebuild File Snapshot | Reads the watched files again. |
@@ -59,7 +65,7 @@ Commands (Command Palette, `Edit Replay:`):
 | `editReplay.skipBulkChanges` | 0 (off) | Skip every change when this many files or more change within 2 seconds |
 | `editReplay.maxQueue` | 20 | Most edits that can wait in the queue. Beyond it the oldest are skipped. 0 means no limit |
 | `editReplay.include` | common source, script and config extensions | Glob of the files to watch |
-| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, `logs`, `tmp`, Unreal's `Intermediate` and `Saved`, … | Folders with these names are not watched |
+| `editReplay.excludeFolders` | `.git`, `node_modules`, `dist`, `build`, `logs`, `tmp`, Unreal's `Intermediate` and `Saved`, … | Folder names or [paths relative to each watched root](#excluding-folders) |
 | `editReplay.excludeFiles` | `package-lock.json`, `pnpm-lock.yaml`, `*.min.js`, `*.min.css` | Files matching these patterns are not watched. A pattern without `/` matches the file name in any folder, a pattern with `/` the path from the watched folder (`src/generated/**`) |
 | `editReplay.extraFolders` | empty | Folders outside the workspace to watch as well |
 | `editReplay.ignoreWorkspaceFolders` | empty | Workspace folders to skip, by the name shown in the Explorer |
@@ -129,6 +135,20 @@ Set `effects.particles` to `custom` and list images for each situation. Fill in 
 - Use a transparent background. JPEG has none, so it shows as a rectangle.
 - With `effects.color` set to `syntax`, only the image's shape (its transparency) is used, painted in the syntax color of the code. The image's own colors are ignored.
 
+### Excluding folders
+
+Add entries to the existing `editReplay.excludeFolders` list. Setting a new list replaces the defaults. Matching ignores case and accepts both slash styles.
+
+| Entry | Folders skipped |
+|---|---|
+| `Generated` | Every folder named Generated |
+| `Source/Generated` | Only that path under each watched folder. `Plugins/Source/Generated` stays visible |
+| `./Cache` | Only Cache directly under each watched folder |
+| `Plugins/*/Gen` | Gen under each direct child of Plugins |
+| `**/Vendor` | Vendor at any depth |
+
+These rules apply to the initial snapshot and to live edits. The most specific watched root wins when roots overlap. Adding an exclusion also skips matching replays already playing or queued.
+
 ### Watching folders outside the workspace
 
 By default only the folders of the open workspace are watched. To watch another folder as well, for example shared code that lives next to the project, add it to `extraFolders`:
@@ -165,7 +185,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 - At startup the extension reads the watched files into memory once, as the "before" snapshot. The snapshot is kept compressed, at about a third of the size of the files. When more files match than `maxFiles`, the most recently modified ones are read.
 - After that it relies on the operating system's file change notifications. Only the file that changed is compared, and nothing is polled.
 - The replay starts after the file has been written, so it appears about half a second after the actual edit.
-- The extension never writes to your files and never uses the network.
+- Replay does not write to your files. File comparisons run locally. If you configure HTTPS images for custom particles, the extension requests those images over the network.
 - In a workspace you have not trusted, workspace values of `extraFolders`, `include`, `maxFiles` and `maxFileSizeKB` are ignored, so a downloaded project cannot make the extension read files outside it.
 
 ## Limitations
@@ -189,6 +209,8 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 여튼 감사합니다, 재밌게 써 주세요!
 
 - **켜고 끄기**: 상태 표시줄의 **수정 재생** 버튼을 누르거나 `Ctrl+Alt+R`을 누릅니다.
+- **현재 재생 건너뛰기**는 상태 표시줄에서 재생 표시 옆의 건너뛰기 버튼을 누르거나 재생 탭을 닫으면 됩니다. 대기열에서 재생 중인 항목을 눌러도 됩니다. 대기 파일의 ×는 해당 항목만 뺍니다. 같은 파일의 다음 수정도 대기 중이라면 두 건을 함께 넘길 수 있습니다. 이후에 새로 들어오는 수정은 계속 재생됩니다.
+- **폴더 제외**는 기존 `editReplay.excludeFolders` 목록에 추가하세요. `Generated`는 모든 위치, `Source/Generated`는 감시 폴더 바로 아래의 해당 경로, `./Cache`는 최상위 Cache만 제외합니다. `Plugins/*/Gen`, `**/Vendor`와 역슬래시 경로도 지원합니다. 각 감시 폴더가 기준이며 새 목록으로 교체하면 기본 제외 항목도 바뀝니다.
 - **재생 방식**: 읽기 전용 재생 탭에서 진행하고, 키보드 포커스는 옮기지 않습니다. 지울 부분은 빨갛게 표시한 뒤 한 줄씩 지우고, 새 코드는 초록색으로 한 글자씩 씁니다.
 - **입력 중일 때**: 들어온 수정은 대기열에 쌓였다가 입력을 멈추면 재생합니다. 쌓인 건수는 상태 표시줄에 **대기 N건**(재생 중에는 **재생 중 · 대기 N건**)으로 보이고, 마우스를 올리면 대기 중인 파일을 순서대로 보여 줍니다. 누르면 대기 목록이 열려서 바로 재생하거나, 파일을 골라 다음 순서로 재생하거나, 빼거나 비울 수 있습니다. 많이 밀리면 빠르게 재생해서 따라잡습니다. 기본은 가장 오래 기다린 수정이 10초 밀리면 2배, 20초면 4배, 30초면 6배이고, 파일이 하나뿐이어도 밀린 시간만큼 빨라집니다. `editReplay.catchUp.*`에서 단계마다 시간과 속도를 바꿀 수 있습니다. 대기열은 기본 20건까지 쌓이고, `editReplay.maxQueue`로 바꾸거나 0으로 제한을 없앨 수 있습니다. 재생 중에 키를 누르면 바로 멈춥니다.
 - **작업 영역 밖 폴더**: 프로젝트 옆의 공용 소스처럼 작업 영역에 없는 폴더도 감시하려면 `editReplay.extraFolders`에 절대 경로나 작업 영역 폴더 기준 상대 경로(예: `../shared`)를 넣습니다.

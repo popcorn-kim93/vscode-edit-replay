@@ -85,6 +85,16 @@
         "category": "Edit Replay"
       },
       {
+        "command": "editReplay.skipCurrent",
+        "title": "%command.skipCurrent%",
+        "category": "Edit Replay"
+      },
+      {
+        "command": "editReplay.skipFile",
+        "title": "%command.skipFile%",
+        "category": "Edit Replay"
+      },
+      {
         "command": "editReplay.skip",
         "title": "%command.skip%",
         "category": "Edit Replay"

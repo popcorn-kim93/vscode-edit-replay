@@ -2,11 +2,12 @@ import * as vscode from 'vscode';
 import { promises as fs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { computeSegments, LineIndex, normalizeEol, type Segment } from './diffSegments';
 import { buildFrames, catchUpSpeed, oldestSince, type CatchUpStage, type Frame, type Pace } from './frames';
 import { decodeKnown, finishText, previewList } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
-import { excludedByFile, excludedByFolder, fileMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
+import { excludedByFile, excludedByFolder, fileMatchers, folderMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
 import { newest, TextCache } from './cache';
 import { DEFAULT_EFFECTS, Effects, type CustomImages, type EffectOptions, type LineBlock } from './effects';
 import { stableLineAbove } from './layout';
@@ -61,14 +62,31 @@ interface Pending {
   since: number;
 }
 
-interface Token {
-  cancelled: boolean;
-  stale?: boolean;
+class Token extends AbortController {
+  constructor(readonly item: Pending) {
+    super();
+  }
+
+  stale = false;
+
+  get cancelled(): boolean {
+    return this.signal.aborted;
+  }
+
+  async pause(ms: number): Promise<void> {
+    try {
+      await delay(ms, undefined, { signal: this.signal });
+    } catch (err) {
+      if (!this.cancelled) throw err;
+    }
+  }
 }
 
 interface QueuePickItem extends vscode.QuickPickItem {
-  action?: 'playNow' | 'next' | 'clear' | 'stop';
+  action?: 'playNow' | 'next' | 'clear' | 'stop' | 'skipCurrent' | 'skipFile';
   key?: string;
+  token?: Token;
+  pending?: Pending;
 }
 
 interface Decorations {
@@ -197,19 +215,23 @@ async function forEachLimit<T>(items: readonly T[], limit: number, fn: (item: T)
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
 }
 
-function waitForText(doc: vscode.TextDocument, text: string, timeoutMs: number): Promise<boolean> {
+function waitForText(doc: vscode.TextDocument, text: string, timeoutMs: number, token: Token): Promise<boolean> {
+  if (token.cancelled) return Promise.resolve(false);
   if (normalizeEol(doc.getText()) === text) return Promise.resolve(true);
   return new Promise((resolve) => {
+    const cancel = () => finish(false);
+    function finish(matched: boolean): void {
+      clearTimeout(timer);
+      token.signal.removeEventListener('abort', cancel);
+      sub.dispose();
+      resolve(matched);
+    }
     const sub = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document !== doc || normalizeEol(doc.getText()) !== text) return;
-      clearTimeout(timer);
-      sub.dispose();
-      resolve(true);
+      finish(true);
     });
-    const timer = setTimeout(() => {
-      sub.dispose();
-      resolve(false);
-    }, timeoutMs);
+    const timer = setTimeout(cancel, timeoutMs);
+    token.signal.addEventListener('abort', cancel, { once: true });
   });
 }
 
@@ -269,7 +291,7 @@ class Replayer implements vscode.Disposable {
   private sourceControlGeneration = 0;
   private roots: Root[] = [];
   private rootPaths: string[] = [];
-  private excludeNames = new Set<string>();
+  private folderRules = folderMatchers([]);
   private excludeFileMatchers: FileMatcher[] = [];
   private replayColumn?: vscode.ViewColumn;
   private readonly subscriptions: vscode.Disposable[] = [];
@@ -277,11 +299,10 @@ class Replayer implements vscode.Disposable {
   private readonly deco = createDecorations();
   private readonly mainItem = vscode.window.createStatusBarItem(`${SECTION}.main`, vscode.StatusBarAlignment.Right, 100);
   private readonly queueItem = vscode.window.createStatusBarItem(`${SECTION}.queue`, vscode.StatusBarAlignment.Right, 99);
+  private readonly skipItem = vscode.window.createStatusBarItem(`${SECTION}.skipCurrent`, vscode.StatusBarAlignment.Right, 98);
   private readonly log = vscode.window.createOutputChannel('Edit Replay', { log: true });
   private readonly effects = new Effects(this.log);
   private current?: Token;
-  private playing = false;
-  private playingUri?: vscode.Uri;
   private playingSpeed = 1;
   private dropped = 0;
   private queuePick?: vscode.QuickPick<QueuePickItem>;
@@ -299,12 +320,18 @@ class Replayer implements vscode.Disposable {
     this.mainItem.command = `${SECTION}.toggle`;
     this.mainItem.name = 'Edit Replay';
     this.queueItem.name = vscode.l10n.t('Edit Replay queue');
+    this.skipItem.name = vscode.l10n.t('Skip current replay');
+    this.skipItem.tooltip = this.skipItem.name;
+    this.skipItem.text = '$(debug-step-over)';
+    this.skipItem.command = `${SECTION}.skipCurrent`;
 
     this.subscriptions.push(
       vscode.workspace.registerTextDocumentContentProvider(REPLAY_SCHEME, this.content),
       vscode.commands.registerCommand(`${SECTION}.toggle`, () => this.toggle()),
       vscode.commands.registerCommand(`${SECTION}.playNow`, () => this.playNow()),
       vscode.commands.registerCommand(`${SECTION}.skip`, () => this.skip()),
+      vscode.commands.registerCommand(`${SECTION}.skipCurrent`, () => this.skipCurrent()),
+      vscode.commands.registerCommand(`${SECTION}.skipFile`, () => this.skipCurrent(true)),
       vscode.commands.registerCommand(`${SECTION}.showQueue`, () => this.showQueue()),
       vscode.commands.registerCommand(`${SECTION}.rebuildCache`, () => this.rebuild()),
       vscode.workspace.onWillSaveTextDocument((e) => this.rememberSave(e.document.uri)),
@@ -344,6 +371,8 @@ class Replayer implements vscode.Disposable {
     this.content.dispose();
     this.mainItem.dispose();
     this.queueItem.dispose();
+    this.skipItem.dispose();
+    this.queuePick?.dispose();
     this.log.dispose();
   }
 
@@ -376,6 +405,13 @@ class Replayer implements vscode.Disposable {
     this.updateStatus();
   }
 
+  private skipCurrent(includeQueued = false): void {
+    if (!this.current) return;
+    this.cancelCurrent();
+    if (includeQueued) this.removeQueued(this.current.item.key);
+    // play() closes the virtual tab and pump() advances after cleanup.
+  }
+
   private removeQueued(key: string): void {
     this.queue = this.queue.filter((p) => p.key !== key);
     if (this.queue.length === 0) this.force = false;
@@ -400,7 +436,7 @@ class Replayer implements vscode.Disposable {
 
 
   private cancelCurrent(): void {
-    if (this.current) this.current.cancelled = true;
+    this.current?.abort();
   }
 
   private reloadSettings(): void {
@@ -430,7 +466,7 @@ class Replayer implements vscode.Disposable {
   private markActivity(): void {
     this.lastActivity = Date.now();
     this.force = false;
-    if (this.playing) this.cancelCurrent();
+    if (this.current) this.cancelCurrent();
     if (this.queue.length > 0) this.pump();
   }
 
@@ -440,15 +476,9 @@ class Replayer implements vscode.Disposable {
     return all.filter((f) => !ignored.has(f.name.toLowerCase()));
   }
 
-  private excludeGlob(): string | undefined {
-    const names = this.settings.excludeFolders;
-    if (names.length === 0) return undefined;
-    return names.length === 1 ? `**/${names[0]}/**` : `**/{${names.join(',')}}/**`;
-  }
-
   private isExcluded(uri: vscode.Uri): boolean {
     return (
-      excludedByFolder(uri.fsPath, this.rootPaths, this.excludeNames) ||
+      excludedByFolder(uri.fsPath, this.rootPaths, this.folderRules) ||
       excludedByFile(uri.fsPath, this.rootPaths, this.excludeFileMatchers)
     );
   }
@@ -504,12 +534,16 @@ class Replayer implements vscode.Disposable {
     this.disposeWatchers();
     this.cache.clear();
     this.cache.capacity = this.settings.maxFiles;
-    this.excludeNames = new Set(this.settings.excludeFolders.map((n) => n.toLowerCase()));
+    this.folderRules = folderMatchers(this.settings.excludeFolders);
     this.excludeFileMatchers = fileMatchers(this.settings.excludeFiles);
     const roots = await this.resolveRoots();
     if (gen !== this.generation) return;
     this.roots = roots;
     this.rootPaths = roots.map((r) => r.fsPath);
+    this.queue = this.queue.filter((item) => !this.isExcluded(item.uri));
+    if (!this.queue.length) this.force = false;
+    if (this.current && this.isExcluded(this.current.item.uri)) this.cancelCurrent();
+    this.updateStatus();
 
     for (const root of roots) {
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root.base, this.settings.include));
@@ -576,7 +610,7 @@ class Replayer implements vscode.Disposable {
         capped = true;
         break;
       }
-      const found = await vscode.workspace.findFiles(new vscode.RelativePattern(root.base, this.settings.include), this.excludeGlob(), remaining);
+      const found = await vscode.workspace.findFiles(new vscode.RelativePattern(root.base, this.settings.include), this.folderRules.searchExclude, remaining);
       if (remaining !== undefined && found.length >= remaining) capped = true;
       for (const uri of found) {
         const key = cacheKey(uri);
@@ -750,8 +784,10 @@ class Replayer implements vscode.Disposable {
     const wasCreated = this.created.delete(key);
     const at = this.lastEventAt.get(key) ?? Date.now();
     this.lastEventAt.delete(key);
+    if (this.isExcluded(uri)) return;
+    const gen = this.generation;
     const newText = await this.readText(uri);
-    if (newText === undefined) return;
+    if (gen !== this.generation || newText === undefined) return;
 
     const oldText = this.cache.has(key) ? this.cache.get(key)! : wasCreated ? '' : undefined;
     if (oldText === newText && this.cache.has(key)) this.cache.touch(key);
@@ -766,6 +802,7 @@ class Replayer implements vscode.Disposable {
       return;
     }
 
+    if (gen !== this.generation) return;
     const existing = this.queue.find((p) => p.key === key);
     if (existing) {
       existing.newText = newText;
@@ -783,7 +820,7 @@ class Replayer implements vscode.Disposable {
   private pump(): void {
     clearTimeout(this.pumpTimer);
     this.pumpTimer = undefined;
-    if (this.playing || !this.enabled || this.queue.length === 0) {
+    if (this.current || !this.enabled || this.queue.length === 0) {
       this.updateStatus();
       return;
     }
@@ -803,15 +840,12 @@ class Replayer implements vscode.Disposable {
     }
 
     const item = this.queue.shift()!;
-    this.playing = true;
-    this.playingUri = item.uri;
+    this.current = new Token(item);
     this.playingSpeed = catchUpSpeed((Date.now() - oldestSince(item.since, this.queue)) / 1000, this.settings.catchUp);
     this.updateStatus();
-    this.play(item)
+    this.play(item, this.current)
       .catch((err) => this.log.error(vscode.l10n.t('Replay failed: {0} {1}', item.uri.fsPath, String(err))))
       .finally(() => {
-        this.playing = false;
-        this.playingUri = undefined;
         this.playingSpeed = 1;
         this.current = undefined;
         if (this.queue.length === 0) this.force = false;
@@ -853,43 +887,44 @@ class Replayer implements vscode.Disposable {
     };
   }
 
-  private async play(item: Pending): Promise<void> {
-    const token: Token = { cancelled: false };
-    this.current = token;
-
+  private async play(item: Pending, token: Token): Promise<void> {
     const realDoc = await vscode.workspace.openTextDocument(item.uri);
+    if (token.cancelled) return;
     if (realDoc.isDirty) {
       this.log.info(vscode.l10n.t('Skipped, the file has unsaved edits: {0}', item.uri.fsPath));
       return;
     }
-    if (!(await this.settle(realDoc, item))) {
+    if (!(await this.settle(realDoc, item, token))) {
+      if (token.cancelled) return;
       this.log.info(vscode.l10n.t('Skipped, the editor content differs from the disk: {0}', item.uri.fsPath));
       return;
     }
+    if (token.cancelled) return;
     const segs = computeSegments(item.oldText, item.newText);
     if (segs.length === 0 || token.cancelled) return;
 
     const realChanged = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document !== realDoc || e.contentChanges.length === 0) return;
-      if (e.document.isDirty) token.cancelled = true;
+      if (e.document.isDirty) token.abort();
       else token.stale = true;
     });
     const replayUri = this.replayUriFor(item.uri);
     const replayKey = replayUri.toString();
     const isReplayTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === replayKey;
-    let closedByUser = false;
     const tabWatch = vscode.window.tabGroups.onDidChangeTabs((e) => {
       if (!e.closed.some(isReplayTab)) return;
       if (vscode.window.tabGroups.all.some((g) => g.tabs.some(isReplayTab))) return;
-      closedByUser = true;
-      token.cancelled = true;
+      token.abort();
+      this.log.info(vscode.l10n.t('Replay tab closed, skipped this replay: {0}', item.uri.fsPath));
     });
     let realEditor: vscode.TextEditor | undefined;
     try {
       this.content.set(replayUri, item.oldText);
       let replayDoc = await vscode.workspace.openTextDocument(replayUri);
+      if (token.cancelled) return;
       if (replayDoc.languageId !== realDoc.languageId) {
         replayDoc = await vscode.languages.setTextDocumentLanguage(replayDoc, realDoc.languageId);
+        if (token.cancelled) return;
       }
       const activeColumn = vscode.window.tabGroups.activeTabGroup.viewColumn;
       const { column, beside } = this.pickColumn(realDoc);
@@ -907,11 +942,6 @@ class Replayer implements vscode.Disposable {
 
       const last = await this.runFrames(replayEditor, replayUri, item, segs, token);
       tabWatch.dispose();
-      if (closedByUser) {
-        this.log.info(vscode.l10n.t('Replay tab closed, stopped and cleared the queue: {0}', item.uri.fsPath));
-        this.skip();
-        return;
-      }
       if (!last || token.cancelled) return;
       if (token.stale || normalizeEol(realDoc.getText()) !== item.newText) {
         this.log.info(vscode.l10n.t('The file changed again during the replay, the next replay continues from here: {0}', item.uri.fsPath));
@@ -926,6 +956,7 @@ class Replayer implements vscode.Disposable {
       });
       realEditor.revealRange(new vscode.Range(topLine, 0, topLine, 0), vscode.TextEditorRevealType.AtTop);
       await this.closeTabsOf(replayUri);
+      if (token.cancelled) return;
       const end = new LineIndex(item.newText).position(last.typed.length > 0 ? last.typed[last.typed.length - 1][1] : last.focus);
       this.effects.finish(realEditor, new vscode.Position(end.line, end.character));
       await this.fadeHighlight(realEditor, item.newText, last.typed, token);
@@ -939,15 +970,16 @@ class Replayer implements vscode.Disposable {
     }
   }
 
-  private async settle(realDoc: vscode.TextDocument, item: Pending): Promise<boolean> {
+  private async settle(realDoc: vscode.TextDocument, item: Pending, token: Token): Promise<boolean> {
     const giveUp = Date.now() + 10000;
     let deadline = Date.now() + 2000;
-    for (;;) {
+    while (!token.cancelled) {
       if (this.takeNewer(item)) deadline = Math.min(giveUp, Date.now() + 2000);
       const left = deadline - Date.now();
-      if (await waitForText(realDoc, item.newText, Math.max(0, Math.min(left, 250)))) return true;
+      if (await waitForText(realDoc, item.newText, Math.max(0, Math.min(left, 250)), token)) return true;
       if (left <= 0) return false;
     }
+    return false;
   }
 
   private takeNewer(item: Pending): boolean {
@@ -989,7 +1021,7 @@ class Replayer implements vscode.Disposable {
       if (frame.text !== shown) {
         this.content.set(replayUri, frame.text);
         const sent = Date.now();
-        await waitForText(doc, frame.text, FRAME_WAIT_MS);
+        await waitForText(doc, frame.text, FRAME_WAIT_MS, token);
         updates++;
         updateMs += Date.now() - sent;
         shown = frame.text;
@@ -1043,7 +1075,7 @@ class Replayer implements vscode.Disposable {
 
       last = frame;
       due += frame.delayMs;
-      await sleep(Math.max(0, due - Date.now()));
+      await token.pause(Math.max(0, due - Date.now()));
     }
     this.log.info(
       vscode.l10n.t(
@@ -1068,12 +1100,12 @@ class Replayer implements vscode.Disposable {
       return new vscode.Range(s.line, s.character, e.line, e.character);
     });
     editor.setDecorations(this.deco.typed, ranges);
-    await sleep(HOLD_MS / this.playingSpeed);
+    await token.pause(HOLD_MS / this.playingSpeed);
     editor.setDecorations(this.deco.typed, []);
     for (const fade of this.deco.fades) {
       if (token.cancelled || token.stale || editor.document.isClosed) return;
       editor.setDecorations(fade, ranges);
-      await sleep(FADE_STEP_MS / this.playingSpeed);
+      await token.pause(FADE_STEP_MS / this.playingSpeed);
       editor.setDecorations(fade, []);
     }
   }
@@ -1093,17 +1125,19 @@ class Replayer implements vscode.Disposable {
 
     const q = this.queueItem;
     const waiting = this.queue.length;
-    if (this.playing) {
+    if (this.current) this.skipItem.show();
+    else this.skipItem.hide();
+    if (this.current) {
       q.text = waiting > 0
-        ? `$(debug-stop) ${vscode.l10n.t('Replaying · {0} queued', waiting)}`
-        : `$(debug-stop) ${vscode.l10n.t('Replaying')}`;
+        ? `$(play) ${vscode.l10n.t('Replaying · {0} queued', waiting)}`
+        : `$(play) ${vscode.l10n.t('Replaying')}`;
       const lines: string[] = [];
-      if (this.playingUri) lines.push(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri)));
+      lines.push(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.current.item.uri)));
       if (this.playingSpeed > 1) lines.push(vscode.l10n.t('Catching up: {0}x faster', Math.round(this.playingSpeed * 10) / 10));
       lines.push(...this.queueLines());
-      lines.push(waiting > 0 ? vscode.l10n.t('Click to open the queue') : vscode.l10n.t('Click to stop the replay and clear the queue'));
+      lines.push(vscode.l10n.t('Click to open the queue'));
       q.tooltip = lines.join('\n');
-      q.command = waiting > 0 ? `${SECTION}.showQueue` : `${SECTION}.skip`;
+      q.command = `${SECTION}.showQueue`;
       q.show();
     } else if (this.enabled && waiting > 0) {
       q.text = `$(play) ${vscode.l10n.t('{0} queued', waiting)}`;
@@ -1136,7 +1170,7 @@ class Replayer implements vscode.Disposable {
     }
     const pick = vscode.window.createQuickPick<QueuePickItem>();
     pick.title = vscode.l10n.t('Edit Replay queue');
-    pick.placeholder = vscode.l10n.t('Pick a file to play it next');
+    pick.placeholder = vscode.l10n.t('Skip the current replay or pick a queued file to play next');
     pick.matchOnDescription = true;
     this.queuePick = pick;
     pick.onDidAccept(() => {
@@ -1145,7 +1179,10 @@ class Replayer implements vscode.Disposable {
       if (item) this.runQueueAction(item);
     });
     pick.onDidTriggerItemButton((e) => {
-      if (e.item.key) this.removeQueued(e.item.key);
+      const item = e.item;
+      if (item.action === 'skipCurrent') this.runQueueAction(item);
+      else if (item.pending && item.pending === this.current?.item) this.skipCurrent();
+      else if (item.pending && this.queue.includes(item.pending)) this.removeQueued(item.pending.key);
     });
     pick.onDidHide(() => {
       pick.dispose();
@@ -1162,8 +1199,19 @@ class Replayer implements vscode.Disposable {
     const activeId = pick.activeItems[0] ? id(pick.activeItems[0]) : undefined;
     const separator = (label: string): QueuePickItem => ({ label, kind: vscode.QuickPickItemKind.Separator });
     const items: QueuePickItem[] = [];
-    if (!this.playing && this.queue.length > 0) items.push({ label: `$(play) ${vscode.l10n.t('Play now')}`, action: 'playNow' });
-    if (this.playing && this.playingUri) items.push(separator(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.playingUri))));
+    if (!this.current && this.queue.length > 0) items.push({ label: `$(play) ${vscode.l10n.t('Play now')}`, action: 'playNow' });
+    if (this.current) {
+      const skip = vscode.l10n.t('Skip current replay');
+      items.push({
+        label: `$(play) ${vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.current.item.uri))}`,
+        description: skip, action: 'skipCurrent', token: this.current,
+        buttons: [{ iconPath: new vscode.ThemeIcon('debug-step-over'), tooltip: skip }],
+      });
+      const key = this.current.item.key;
+      if (this.queue.some((p) => p.key === key)) {
+        items.push({ label: `$(close-all) ${vscode.l10n.t('Skip current replay and remove queued edits for this file')}`, action: 'skipFile', token: this.current });
+      }
+    }
     if (this.queue.length > 0) {
       items.push(separator(vscode.l10n.t('{0} queued', this.queue.length)));
       const remove: vscode.QuickInputButton = { iconPath: new vscode.ThemeIcon('close'), tooltip: vscode.l10n.t('Remove from the queue') };
@@ -1175,24 +1223,27 @@ class Replayer implements vscode.Disposable {
           description: cut >= 0 ? rel.slice(0, cut) : undefined,
           action: 'next',
           key: p.key,
+          pending: p,
           buttons: [remove],
         });
       });
     }
-    if (!items.some((i) => i.action) && !this.playing) {
+    if (!items.some((i) => i.action) && !this.current) {
       pick.hide();
       return;
     }
     items.push(separator(''));
     if (this.queue.length > 0) items.push({ label: `$(clear-all) ${vscode.l10n.t('Clear the queue')}`, action: 'clear' });
-    if (this.playing) items.push({ label: `$(debug-stop) ${vscode.l10n.t('Stop the replay and clear the queue')}`, action: 'stop' });
+    if (this.current) items.push({ label: `$(debug-stop) ${vscode.l10n.t('Stop the replay and clear the queue')}`, action: 'stop' });
     pick.items = items;
     const keep = activeId === undefined ? undefined : items.find((i) => i.action && id(i) === activeId);
     if (keep) pick.activeItems = [keep];
   }
 
   private runQueueAction(item: QueuePickItem): void {
+    if (item.token && item.token !== this.current) return;
     if (item.action === 'playNow') this.playNow();
+    else if (item.action === 'skipCurrent' || item.action === 'skipFile') this.skipCurrent(item.action === 'skipFile');
     else if (item.action === 'next' && item.key) this.playNext(item.key);
     else if (item.action === 'clear') this.clearQueue();
     else if (item.action === 'stop') this.skip();

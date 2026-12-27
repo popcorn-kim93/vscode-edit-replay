@@ -1,0 +1,93 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const os = require('node:os');
+const { setTimeout: wait } = require('node:timers/promises');
+const vscode = require('vscode');
+
+function fixture() {
+  const folder = vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
+  assert.ok(folder && path.basename(folder) === 'project');
+  const root = path.dirname(folder);
+  assert.ok(path.basename(root).startsWith('edit-replay-host-'));
+  assert.equal(path.relative(fs.realpathSync(os.tmpdir()), fs.realpathSync(path.dirname(root))), '');
+  assert.equal(path.relative(fs.realpathSync(fs.readFileSync(path.join(folder, '.host-fixture'), 'utf8')), fs.realpathSync(root)), '');
+  return folder;
+}
+
+const command = (name) => vscode.commands.executeCommand('editReplay.' + name);
+const active = () => vscode.window.visibleTextEditors.find((e) => e.document.uri.scheme === 'edit-replay')?.document;
+async function expectReplay(name) {
+  const deadline = Date.now() + 7000;
+  do {
+    const doc = active();
+    if (!name && !doc) return;
+    if (name && doc?.uri.path.endsWith('▶ ' + name)) return;
+    await wait(50);
+  } while (Date.now() < deadline);
+  throw Error('Expected ' + name + ', visible ' + active()?.uri.path);
+}
+
+async function run() {
+  const folder = fixture();
+  const a = 'Other/Source/Generated/A.txt';
+  const append = async (file) => {
+    fs.appendFileSync(path.join(folder, file), 'external edit for playback '.repeat(4) + '\n');
+    await wait(480);
+  };
+  const ext = vscode.extensions.getExtension('GamnaBit.vscode-edit-replay');
+  assert.ok(ext, 'Extension is installed');
+  await ext.activate();
+  await command('rebuildCache');
+  await wait(750);
+  const seen = [];
+  const listener = vscode.workspace.onDidOpenTextDocument((doc) => {
+    if (doc.uri.scheme === 'edit-replay') seen.push(doc.uri.path);
+  });
+  try {
+    await append('Source/Generated/ignored.txt');
+    await append('Source/Generated/ignored.txt');
+    assert.equal(active(), undefined);
+    await append(a);
+    await expectReplay('A.txt');
+    await append('B.txt');
+    await append(a);
+    await command('skipCurrent');
+    await expectReplay('B.txt');
+    await command('skipCurrent');
+    await expectReplay('A.txt');
+    await append(a);
+    await append('C.txt');
+    await command('skipFile');
+    await expectReplay('C.txt');
+    await append('B.txt');
+    const tab = vscode.window.tabGroups.all.flatMap((group) => group.tabs)
+      .find((entry) => entry.input?.uri?.scheme === 'edit-replay');
+    assert.ok(tab);
+    await vscode.window.tabGroups.close(tab, true);
+    await expectReplay('B.txt');
+    await append('C.txt');
+    await command('skip');
+    await expectReplay(undefined);
+    await wait(750);
+    assert.equal(active(), undefined);
+    assert.ok(!seen.some((name) => name.includes('ignored.txt')));
+    assert.equal(fs.readFileSync(path.join(folder, a), 'utf8').split('\n').length, 5);
+    const result = [vscode.env.appName, vscode.version, ext.packageJSON.version, 'PASS', ...seen].join(' ');
+    console.log(result);
+    return result;
+  } finally {
+    listener.dispose();
+    await command('skip');
+  }
+}
+
+exports.run = run;
+exports.activate = async () => {
+  const result = path.join(fixture(), '..', 'result.log');
+  try {
+    fs.writeFileSync(result, await run());
+  } catch (err) {
+    fs.writeFileSync(result, 'FAIL ' + err.stack);
+  }
+};
