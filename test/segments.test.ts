@@ -1,4 +1,5 @@
 import { strict as assert } from 'assert';
+import { deflateRawSync } from 'node:zlib';
 import { computeSegments, LineIndex, type Segment } from '../src/diffSegments';
 import { buildFrames, catchUpSpeed, estimateMs, oldestSince, type Frame, type Pace } from '../src/frames';
 import { decodeKnown, previewList } from '../src/text';
@@ -6,6 +7,7 @@ import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS } from '../src/filter
 import { excludedByFile, excludedByFolder, fileMatchers, folderMatchers, globToRegExp, isInside, pathKey, resolveExtraFolders } from '../src/folders';
 import * as path from 'path';
 import { newest, TextCache } from '../src/cache';
+import { snapshotSize, watchedFiles } from '../src/monitor';
 import { burstBox, burstCss, burstSize, burstSvg, burstTuning, jitter, PRESETS, randomScale, restartable, svgDataUri } from '../src/particles';
 import { blockExtent, stableLineAbove, visualColumn } from '../src/layout';
 import { imageCandidates, loadImage, MAX_IMAGE_BYTES } from '../src/images';
@@ -342,6 +344,60 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   cache.clear();
   assert.equal(cache.size, 0);
   console.log('ok  압축 스냅샷 캐시 (한글 포함 왕복)');
+}
+
+{
+  const cache = new TextCache();
+  cache.capacity = 2;
+  const bytes = (text: string) => deflateRawSync(Buffer.from(text), { level: 1 }).length;
+  const check = (paths: string[], size: number) => {
+    assert.deepEqual([...cache.paths()], paths);
+    assert.equal(cache.size, paths.length);
+    assert.equal(cache.byteSize(), size);
+  };
+  cache.set('a', 'one', 'Source/A.ts');
+  cache.set('b', '', 'Other/A.ts');
+  const rev = cache.pathRevision;
+  check(['Source/A.ts', 'Other/A.ts'], bytes('one') + bytes(''));
+  cache.set('a', '한글 변경', 'Source/A.ts');
+  cache.touch('b');
+  cache.reorder(['a', 'b']);
+  assert.equal(cache.pathRevision, rev);
+  check(['Source/A.ts', 'Other/A.ts'], bytes('한글 변경') + bytes(''));
+  cache.touch('a', 'Source/a.ts');
+  assert.ok(cache.pathRevision > rev);
+  assert.deepEqual(cache.set('c', 'new', 'C.ts'), ['b']);
+  check(['Source/a.ts', 'C.ts'], bytes('한글 변경') + bytes('new'));
+  cache.delete('a');
+  cache.delete('a');
+  check(['C.ts'], bytes('new'));
+  cache.clear();
+  check([], 0);
+  console.log('ok  감시 파일 경로와 압축 바이트 합계 (갱신·중복 이름·퇴출·삭제·초기화)');
+}
+
+{
+  assert.equal(snapshotSize(0), '0 B');
+  assert.equal(snapshotSize(700), '700 B');
+  assert.equal(snapshotSize(1024), '1 KiB');
+  assert.equal(snapshotSize(1024 * 1024), '1 MiB');
+  assert.equal(snapshotSize(1024 ** 3), '1 GiB');
+  console.log('ok  압축 메모리 단위 자동 선택');
+}
+
+{
+  const files = ['D:\\Project\\UI\\Item10.ts', 'D:\\Project\\UI\\Item2.ts', 'D:\\Project\\Game\\Item2.ts', '/shared/나무.cpp'];
+  const relative = (p: string) => p.replace('D:\\Project\\', 'GameRoot\\');
+  const items = watchedFiles(files, relative, false);
+  const same = items.filter((item) => item.label === 'Item2.ts');
+  assert.deepEqual(same.map((item) => item.description), ['GameRoot/Game', 'GameRoot/UI']);
+  assert.equal(same[0].filePath, files[2]);
+  assert.equal(items.find((item) => item.label === '나무.cpp')?.description, '/shared');
+  assert.ok(items.indexOf(same[1]) < items.findIndex((item) => item.label === 'Item10.ts'));
+  const full = watchedFiles(files, relative, true);
+  assert.equal(full.find((item) => item.description.endsWith('UI/Item2.ts'))?.filePath, files[1]);
+  assert.deepEqual(watchedFiles([], relative, false), []);
+  console.log('ok  감시 목록 정렬·동명 파일·한글·경로 검색');
 }
 
 {

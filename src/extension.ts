@@ -9,11 +9,13 @@ import { decodeKnown, finishText, previewList } from './text';
 import { ChangeLog, isReadOnlyMode, SOURCE_CONTROL_MARKERS, type FilterOptions } from './filters';
 import { excludedByFile, excludedByFolder, fileMatchers, folderMatchers, isInside, pathKey, resolveExtraFolders, type FileMatcher } from './folders';
 import { newest, TextCache } from './cache';
+import { countLabel, snapshotSize, watchedFiles, type WatchedFile } from './monitor';
 import { DEFAULT_EFFECTS, Effects, type CustomImages, type EffectOptions, type LineBlock } from './effects';
 import { stableLineAbove } from './layout';
 import { PRESETS } from './particles';
 
 const SECTION = 'editReplay';
+const SHOW_WATCHED = 'editReplay.showWatchedFiles';
 const REPLAY_SCHEME = 'edit-replay';
 const ENABLED_KEY = 'enabled';
 const SELF_SAVE_WINDOW_MS = 3000;
@@ -279,6 +281,12 @@ class Replayer implements vscode.Disposable {
   private settings = readSettings();
   private enabled: boolean;
   private readonly cache = new TextCache();
+  private readonly reads = new Map<string, symbol>();
+  private monitorTimer?: NodeJS.Timeout;
+  private lastScanMs?: number;
+  private watchedPick?: vscode.QuickPick<WatchedFile>;
+  private displayedRevision = -1;
+  private pathSearch = false;
   private readonly created = new Set<string>();
   private readonly debounceTimers = new Map<string, NodeJS.Timeout>();
   private readonly selfSaves = new Map<string, number>();
@@ -333,6 +341,7 @@ class Replayer implements vscode.Disposable {
       vscode.commands.registerCommand(`${SECTION}.skipCurrent`, () => this.skipCurrent()),
       vscode.commands.registerCommand(`${SECTION}.skipFile`, () => this.skipCurrent(true)),
       vscode.commands.registerCommand(`${SECTION}.showQueue`, () => this.showQueue()),
+      vscode.commands.registerCommand(SHOW_WATCHED, (query) => this.showWatchedFiles(typeof query === 'string' ? query : '')),
       vscode.commands.registerCommand(`${SECTION}.rebuildCache`, () => this.rebuild()),
       vscode.workspace.onWillSaveTextDocument((e) => this.rememberSave(e.document.uri)),
       vscode.workspace.onDidSaveTextDocument((d) => this.rememberSave(d.uri)),
@@ -362,6 +371,8 @@ class Replayer implements vscode.Disposable {
     this.sourceControlGeneration++;
     this.cancelCurrent();
     clearTimeout(this.pumpTimer);
+    clearTimeout(this.monitorTimer);
+    this.reads.clear();
     for (const t of this.debounceTimers.values()) clearTimeout(t);
     this.disposeWatchers();
     this.disposeSourceControlWatchers();
@@ -373,6 +384,7 @@ class Replayer implements vscode.Disposable {
     this.queueItem.dispose();
     this.skipItem.dispose();
     this.queuePick?.dispose();
+    this.watchedPick?.dispose();
     this.log.dispose();
   }
 
@@ -532,6 +544,9 @@ class Replayer implements vscode.Disposable {
   private async rebuild(): Promise<void> {
     const gen = ++this.generation;
     this.disposeWatchers();
+    this.preloading = true;
+    this.lastScanMs = undefined;
+    this.reads.clear();
     this.cache.clear();
     this.cache.capacity = this.settings.maxFiles;
     this.folderRules = folderMatchers(this.settings.excludeFolders);
@@ -549,18 +564,15 @@ class Replayer implements vscode.Disposable {
       const w = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root.base, this.settings.include));
       w.onDidChange((u) => this.onFsEvent(u, false));
       w.onDidCreate((u) => this.onFsEvent(u, true));
-      w.onDidDelete((u) => this.cache.delete(cacheKey(u)));
+      w.onDidDelete((u) => this.onDeleted(cacheKey(u)));
       this.watchers.push(w);
     }
     await this.refreshSourceControlWatchers();
     if (gen !== this.generation) return;
 
-    this.preloading = true;
-    this.updateStatus();
     const mtimes = new Map<string, number>();
     this.preloadTimes = mtimes;
     const started = Date.now();
-    let count = 0;
     let total = 0;
     try {
       const limit = this.settings.maxFiles;
@@ -577,11 +589,11 @@ class Replayer implements vscode.Disposable {
         if (gen !== this.generation) return;
         const key = cacheKey(uri);
         if (this.cache.has(key)) return;
-        const read = await this.readFile(uri);
+        const read = await this.readSnapshot(uri, key);
         if (read && gen === this.generation && !this.cache.has(key)) {
-          this.dropEvicted(this.cache.set(key, read.text));
+          this.dropEvicted(this.cache.set(key, read.text, uri.fsPath));
           mtimes.set(key, read.mtime);
-          count++;
+          this.scheduleMonitorUpdate();
         }
       });
     } catch (err) {
@@ -591,11 +603,12 @@ class Replayer implements vscode.Disposable {
     this.preloadTimes = undefined;
     this.cache.reorder([...mtimes].sort((a, b) => a[1] - b[1]).map(([key]) => key));
     this.preloading = false;
+    this.lastScanMs = Date.now() - started;
     this.updateStatus();
     const names = roots.map((r) => r.label).join(', ') || vscode.l10n.t('(none)');
     const megabytes = (this.cache.byteSize() / (1024 * 1024)).toFixed(1);
     this.log.info(
-      vscode.l10n.t('Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms', names, count, megabytes, Date.now() - started),
+      vscode.l10n.t('Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms', names, this.cache.size, megabytes, this.lastScanMs),
     );
     if (total > this.settings.maxFiles) this.warnLimit(total);
   }
@@ -697,8 +710,31 @@ class Replayer implements vscode.Disposable {
     for (const key of keys) this.log.debug(vscode.l10n.t('Snapshot full, left out the file unchanged the longest: {0}', key));
   }
 
-  private async readText(uri: vscode.Uri): Promise<string | undefined> {
-    return (await this.readFile(uri))?.text;
+  private onDeleted(key: string): void {
+    clearTimeout(this.debounceTimers.get(key));
+    this.debounceTimers.delete(key);
+    this.created.delete(key);
+    this.lastEventAt.delete(key);
+    this.reads.delete(key);
+    this.removeSnapshot(key);
+  }
+
+  private removeSnapshot(key: string): void {
+    if (!this.cache.has(key)) return;
+    this.cache.delete(key);
+    this.preloadTimes?.delete(key);
+    this.scheduleMonitorUpdate();
+  }
+
+  private async readSnapshot(uri: vscode.Uri, key: string): Promise<{ text: string; mtime: number } | undefined> {
+    // A delete, a rebuild or a newer read must win over a late file read.
+    const id = Symbol();
+    this.reads.set(key, id);
+    const read = await this.readFile(uri);
+    if (this.reads.get(key) !== id) return undefined;
+    this.reads.delete(key);
+    if (!read) this.removeSnapshot(key);
+    return read;
   }
 
   private async readFile(uri: vscode.Uri): Promise<{ text: string; mtime: number } | undefined> {
@@ -786,13 +822,14 @@ class Replayer implements vscode.Disposable {
     this.lastEventAt.delete(key);
     if (this.isExcluded(uri)) return;
     const gen = this.generation;
-    const newText = await this.readText(uri);
+    const newText = (await this.readSnapshot(uri, key))?.text;
     if (gen !== this.generation || newText === undefined) return;
 
     const oldText = this.cache.has(key) ? this.cache.get(key)! : wasCreated ? '' : undefined;
-    if (oldText === newText && this.cache.has(key)) this.cache.touch(key);
-    else this.dropEvicted(this.cache.set(key, newText));
+    if (oldText === newText && this.cache.has(key)) this.cache.touch(key, uri.fsPath);
+    else this.dropEvicted(this.cache.set(key, newText, uri.fsPath));
     this.preloadTimes?.delete(key);
+    this.scheduleMonitorUpdate();
 
     const savedAt = this.selfSaves.get(key);
     if (savedAt !== undefined && Date.now() - savedAt < SELF_SAVE_WINDOW_MS) return;
@@ -1110,17 +1147,107 @@ class Replayer implements vscode.Disposable {
     }
   }
 
+  private scheduleMonitorUpdate(): void {
+    if (this.monitorTimer) return;
+    this.monitorTimer = setTimeout(() => {
+      this.monitorTimer = undefined;
+      this.updateMonitor();
+    }, 200);
+  }
+
+  private updateMonitor(): void {
+    const tip = new vscode.MarkdownString();
+    tip.appendMarkdown('**').appendText(this.enabled ? vscode.l10n.t('Edit Replay is on') : vscode.l10n.t('Edit Replay is off')).appendMarkdown('**\n\n');
+    const lines = [
+      vscode.l10n.t('Watched files: {0} / {1}', countLabel(this.cache.size), countLabel(this.settings.maxFiles)),
+      vscode.l10n.t('Compressed snapshot memory: {0}', snapshotSize(this.cache.byteSize())),
+      vscode.l10n.t('Watched folders: {0}', countLabel(this.roots.length)),
+    ];
+    if (this.preloading) lines.push(vscode.l10n.t('Building the file snapshot…'));
+    else if (this.lastScanMs !== undefined) lines.push(vscode.l10n.t('Last scan: {0} ms', countLabel(this.lastScanMs)));
+    if (this.current) lines.push(vscode.l10n.t('Replaying: {0}', vscode.workspace.asRelativePath(this.current.item.uri)));
+    if (this.queue.length) lines.push(vscode.l10n.t('{0} queued', countLabel(this.queue.length)));
+    for (const line of lines) tip.appendText(line).appendMarkdown('  \n');
+    tip.isTrusted = { enabledCommands: [SHOW_WATCHED] };
+    tip.appendMarkdown(`\n[${vscode.l10n.t('Show Watched Files')}](command:${SHOW_WATCHED})\n\n`);
+    tip.appendText(this.enabled ? vscode.l10n.t('Click or press Ctrl+Alt+R to turn it off') : vscode.l10n.t('Click or press Ctrl+Alt+R to turn it on'));
+    this.mainItem.tooltip = tip;
+    this.refreshWatchedFiles();
+  }
+
+  private showWatchedFiles(query: string): void {
+    if (this.watchedPick) {
+      if (query) this.watchedPick.value = query.replace(/\\/g, '/');
+      this.watchedPick.show();
+      return;
+    }
+    const pick = vscode.window.createQuickPick<WatchedFile>();
+    this.watchedPick = pick;
+    this.displayedRevision = -1;
+    pick.matchOnDescription = true;
+    pick.keepScrollPosition = true;
+    pick.value = query.replace(/\\/g, '/');
+    pick.onDidChangeValue((value) => {
+      if (value.includes('\\')) pick.value = value.replace(/\\/g, '/');
+      if (this.pathSearch !== pick.value.includes('/')) this.refreshWatchedFiles();
+    });
+    pick.onDidAccept(async () => {
+      const file = pick.selectedItems[0];
+      if (!file) return;
+      if (!this.cache.has(pathKey(file.filePath))) {
+        this.refreshWatchedFiles();
+        return;
+      }
+      pick.hide();
+      try {
+        await vscode.window.showTextDocument(vscode.Uri.file(file.filePath), { preview: true });
+      } catch {
+        void vscode.window.showWarningMessage(vscode.l10n.t('Could not open watched file: {0}', file.filePath));
+      }
+    });
+    pick.onDidHide(() => {
+      if (this.watchedPick === pick) this.watchedPick = undefined;
+      pick.dispose();
+    });
+    this.refreshWatchedFiles();
+    pick.show();
+  }
+
+  private refreshWatchedFiles(): void {
+    const pick = this.watchedPick;
+    if (!pick) return;
+    pick.busy = this.preloading;
+    // Wait for one complete list instead of sorting and transferring every
+    // partial snapshot while a large project loads.
+    if (this.preloading) {
+      pick.title = vscode.l10n.t('Building the file snapshot…');
+      if (pick.items.length) pick.items = [];
+      this.displayedRevision = -1;
+      return;
+    }
+    const pathSearch = pick.value.includes('/');
+    if (this.displayedRevision === this.cache.pathRevision && this.pathSearch === pathSearch) return;
+    this.pathSearch = pathSearch;
+    this.displayedRevision = this.cache.pathRevision;
+    pick.title = vscode.l10n.t('Watched files ({0})', countLabel(this.cache.size));
+    pick.placeholder = this.cache.size
+      ? vscode.l10n.t('Search by file name or path. Press Enter to open.')
+      : vscode.l10n.t('No files in the snapshot. Check your watched folders and filters.');
+    const active = pick.activeItems[0]?.filePath;
+    const items = watchedFiles(this.cache.paths(), (p) => vscode.workspace.asRelativePath(p, true), pathSearch);
+    pick.items = items;
+    const keep = active && items.find((item) => item.filePath === active);
+    if (keep) pick.activeItems = [keep];
+  }
+
   private updateStatus(): void {
     const main = this.mainItem;
     if (this.enabled) {
       main.text = `${this.preloading ? '$(sync~spin)' : '$(eye)'} ${vscode.l10n.t('Edit Replay')}`;
-      main.tooltip = this.preloading
-        ? vscode.l10n.t('Edit Replay is on (taking a snapshot of the files)\nClick or press Ctrl+Alt+R to turn it off')
-        : vscode.l10n.t('Edit Replay is on\nClick or press Ctrl+Alt+R to turn it off');
     } else {
       main.text = `$(eye-closed) ${vscode.l10n.t('Edit Replay off')}`;
-      main.tooltip = vscode.l10n.t('Edit Replay is off\nClick or press Ctrl+Alt+R to turn it on');
     }
+    this.scheduleMonitorUpdate();
     main.show();
 
     const q = this.queueItem;

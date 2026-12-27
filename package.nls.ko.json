@@ -6,6 +6,7 @@
   "command.skipCurrent": "현재 재생 건너뛰기",
   "command.skipFile": "현재 재생과 같은 파일의 대기 항목 모두 건너뛰기",
   "command.showQueue": "재생 대기열 보기",
+  "command.showWatchedFiles": "감시 중인 파일 목록 보기",
   "command.rebuildCache": "파일 스냅샷 다시 만들기",
   "config.include": "감시할 파일 패턴 (감시하는 각 폴더 기준 glob).",
   "config.excludeFolders": "폴더 이름(Generated)은 모든 위치에서, 상대 경로(Source/Generated, ./Cache, Plugins/*/Gen, **/Vendor)는 각 감시 폴더 기준으로 제외합니다. 슬래시와 역슬래시를 모두 지원하며 대소문자를 구분하지 않습니다.",

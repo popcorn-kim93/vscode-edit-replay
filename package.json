@@ -105,6 +105,11 @@
         "category": "Edit Replay"
       },
       {
+        "command": "editReplay.showWatchedFiles",
+        "title": "%command.showWatchedFiles%",
+        "category": "Edit Replay"
+      },
+      {
         "command": "editReplay.rebuildCache",
         "title": "%command.rebuildCache%",
         "category": "Edit Replay"

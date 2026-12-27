@@ -11,6 +11,7 @@ for (const dir of ['.vscode', 'Source/Generated', 'Other/Source/Generated']) {
 fs.writeFileSync(path.join(project, '.vscode/settings.json'), JSON.stringify({
   'editReplay.include': '**/*.txt',
   'editReplay.excludeFolders': ['Source/Generated'],
+  'editReplay.excludeFiles': ['skip-file.txt'],
   'editReplay.charsPerSecond': 3,
   'editReplay.debounceMs': 50,
   'editReplay.idleMs': 0,
@@ -19,7 +20,7 @@ fs.writeFileSync(path.join(project, '.vscode/settings.json'), JSON.stringify({
   'editReplay.effects.particles': 'off',
   'editReplay.effects.shake': false,
 }));
-for (const file of ['Source/Generated/ignored.txt', 'Other/Source/Generated/A.txt', 'B.txt', 'C.txt']) {
+for (const file of ['Source/Generated/ignored.txt', 'Other/Source/Generated/A.txt', 'B.txt', 'C.txt', 'skip-file.txt', 'Other/B.txt']) {
   fs.writeFileSync(path.join(project, file), 'original\n');
 }
 fs.writeFileSync(path.join(project, '.host-fixture'), root);

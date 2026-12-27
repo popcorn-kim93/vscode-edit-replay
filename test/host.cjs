@@ -28,6 +28,44 @@ async function expectReplay(name) {
   throw Error('Expected ' + name + ', visible ' + active()?.uri.path);
 }
 
+async function checkWatchList(folder) {
+  const show = (query) => vscode.commands.executeCommand('editReplay.showWatchedFiles', query);
+  const accept = () => vscode.commands.executeCommand('workbench.action.acceptSelectedQuickOpenItem');
+  const current = () => path.relative(folder, vscode.window.activeTextEditor?.document.uri.fsPath || folder).replace(/\\/g, '/');
+  async function expectFile(file) {
+    const deadline = Date.now() + 4000;
+    while (current() !== file && Date.now() < deadline) await wait(50);
+    assert.equal(current(), file);
+  }
+  await command('toggle');
+  try {
+    for (const [query, file] of [['C.txt', 'C.txt'], ['Other\\B.txt', 'Other/B.txt']]) {
+      await show(query);
+      await wait(400);
+      await accept();
+      await expectFile(file);
+    }
+    for (const query of ['ignored.txt', 'skip-file.txt']) {
+      await show(query);
+      await wait(400);
+      await accept();
+      await wait(300);
+      assert.equal(current(), 'Other/B.txt');
+      await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+    }
+    await show('새파일.txt');
+    await wait(300);
+    fs.writeFileSync(path.join(folder, '새파일.txt'), 'new snapshot\n');
+    await wait(1200);
+    await accept();
+    await expectFile('새파일.txt');
+    console.log('Watched files: name, path, folder and file exclusions, live creation while replay is off');
+  } finally {
+    await vscode.commands.executeCommand('workbench.action.closeQuickOpen');
+    await command('toggle');
+  }
+}
+
 async function run() {
   const folder = fixture();
   const a = 'Other/Source/Generated/A.txt';
@@ -73,6 +111,7 @@ async function run() {
     assert.equal(active(), undefined);
     assert.ok(!seen.some((name) => name.includes('ignored.txt')));
     assert.equal(fs.readFileSync(path.join(folder, a), 'utf8').split('\n').length, 5);
+    await checkWatchList(folder);
     const result = [vscode.env.appName, vscode.version, ext.packageJSON.version, 'PASS', ...seen].join(' ');
     console.log(result);
     return result;

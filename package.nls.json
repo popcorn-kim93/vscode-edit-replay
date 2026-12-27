@@ -6,6 +6,7 @@
   "command.skipCurrent": "Skip Current Replay",
   "command.skipFile": "Skip Current Replay and Remove Queued Edits for This File",
   "command.showQueue": "Show Replay Queue",
+  "command.showWatchedFiles": "Show Watched Files",
   "command.rebuildCache": "Rebuild File Snapshot",
   "config.include": "Glob pattern, relative to each watched folder, of the files to watch.",
   "config.excludeFolders": "Skip folders by name at any depth (Generated) or by path from each watched root (Source/Generated, ./Cache, Plugins/*/Gen, **/Vendor). Both slash styles work. Case is ignored.",
