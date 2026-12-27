@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.1
+
+- Hover over **Edit Replay** in the status bar to see how many files have a snapshot, the file limit, compressed snapshot memory, watched folders and the last scan time.
+- Select **Show Watched Files** in the tooltip or run **Edit Replay: Show Watched Files**. Search by name or path and press Enter to open a file. The list updates as files enter and leave the snapshot, even with playback off.
+- The count and list follow the same exclusion rules and snapshot limits. The memory figure covers compressed file contents only.
+
 ## 0.9.0
 
 - Exclude folders by path relative to each watched root. Add `Source/Generated`, `./Cache` or `Plugins/*/Gen` to `editReplay.excludeFolders`. Plain names still match at every depth, and both slash styles work.

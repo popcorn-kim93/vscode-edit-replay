@@ -140,7 +140,7 @@ function submit(dir, opened, info) {
     allowed.has(f.depotFile.slice(prefix.length))), 'CL contents changed. Review CL ' + cl);
   const result = p4('submit', '-c', cl);
   console.log(result);
-  const submitted = result.match(/(?:Change |renamed change )(\d+) submitted/i)?.[1];
+  const submitted = result.match(/(?:Change |renamed change )(\d+)(?: and)? submitted/i)?.[1];
   check(submitted, 'Check the submitted CL before retrying.');
   return submitted;
 }
