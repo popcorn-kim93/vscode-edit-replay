@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.9.5
+
+- Store each compressed snapshot in a buffer sized to its contents. Small files no longer keep large compression buffers in memory.
+- Reuse a previous replay document for the same file when its tab has closed and its contents match the starting text. This reduces the number of documents VS Code keeps in memory during repeated edits.
+- See both the compressed data size and allocated snapshot buffer size in the status bar tooltip and the scan log.
+
 ## 0.9.1
 
 - Hover over **Edit Replay** in the status bar to see how many files have a snapshot, the file limit, compressed snapshot memory, watched folders and the last scan time.

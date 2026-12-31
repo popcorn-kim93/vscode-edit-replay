@@ -354,6 +354,7 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
     assert.deepEqual([...cache.paths()], paths);
     assert.equal(cache.size, paths.length);
     assert.equal(cache.byteSize(), size);
+    assert.equal(cache.allocatedByteSize(), size);
   };
   cache.set('a', 'one', 'Source/A.ts');
   cache.set('b', '', 'Other/A.ts');
@@ -374,6 +375,26 @@ console.log('ok  읽기 전용 판별 (Perforce)·소스 컨트롤 메타데이�
   cache.clear();
   check([], 0);
   console.log('ok  감시 파일 경로와 압축 바이트 합계 (갱신·중복 이름·퇴출·삭제·초기화)');
+}
+
+{
+  const cache = new TextCache();
+  const small = '작은 문서 📝\n';
+  const smallBytes = deflateRawSync(Buffer.from(small), { level: 1 }).byteLength;
+  for (let i = 0; i < 1000; i++) cache.set(String(i), small);
+  assert.equal(cache.allocatedByteSize(), smallBytes * 1000, 'small snapshots must not retain zlib chunks');
+  const large = Array.from({ length: 20000 }, (_, i) => `항목 ${i}\n`).join('');
+  const largeBytes = deflateRawSync(Buffer.from(large), { level: 1 }).byteLength;
+  assert.ok(largeBytes > 16384);
+  cache.set('0', large);
+  assert.equal(cache.get('0'), large);
+  assert.equal(cache.get('999'), small);
+  assert.equal(cache.allocatedByteSize(), smallBytes * 999 + largeBytes);
+  cache.set('0', small);
+  assert.equal(cache.allocatedByteSize(), smallBytes * 1000);
+  cache.clear();
+  assert.equal(cache.allocatedByteSize(), 0);
+  console.log('ok  작은 스냅샷 1,000개와 큰 문서 교체 시 실제 버퍼 할당량');
 }
 
 {

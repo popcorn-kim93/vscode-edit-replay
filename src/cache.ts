@@ -9,9 +9,20 @@ interface Snapshot {
   packed: Buffer;
 }
 
+function packSnapshot(text: string): Buffer {
+  const compressed = deflateRawSync(text, { level: 1 });
+  if (compressed.byteLength === compressed.buffer.byteLength) return compressed;
+  // zlib can return a small view into a much larger chunk or shared pool.
+  // Use unpooled storage and fill every byte before retaining it.
+  const packed = Buffer.allocUnsafeSlow(compressed.byteLength);
+  packed.set(compressed);
+  return packed;
+}
+
 export class TextCache {
   private entries = new Map<string, Snapshot>();
   private compressedBytes = 0;
+  private allocatedBytes = 0;
   private pathsVersion = 0;
   capacity = Infinity;
 
@@ -38,10 +49,11 @@ export class TextCache {
   }
 
   set(key: string, text: string, filePath = key): string[] {
-    const packed = deflateRawSync(Buffer.from(text, 'utf8'), { level: 1 });
+    const packed = packSnapshot(text);
     const before = this.entries.get(key);
     if (before?.path !== filePath) this.pathsVersion++;
-    this.compressedBytes += packed.length - (before?.packed.length ?? 0);
+    this.compressedBytes += packed.byteLength - (before?.packed.byteLength ?? 0);
+    this.allocatedBytes += packed.buffer.byteLength - (before?.packed.buffer.byteLength ?? 0);
     this.entries.delete(key);
     this.entries.set(key, { path: filePath, packed });
     const evicted: string[] = [];
@@ -77,7 +89,8 @@ export class TextCache {
   delete(key: string): void {
     const entry = this.entries.get(key);
     if (!entry) return;
-    this.compressedBytes -= entry.packed.length;
+    this.compressedBytes -= entry.packed.byteLength;
+    this.allocatedBytes -= entry.packed.buffer.byteLength;
     this.pathsVersion++;
     this.entries.delete(key);
   }
@@ -85,10 +98,16 @@ export class TextCache {
   clear(): void {
     if (this.entries.size) this.pathsVersion++;
     this.compressedBytes = 0;
+    this.allocatedBytes = 0;
     this.entries.clear();
   }
 
   byteSize(): number {
     return this.compressedBytes;
+  }
+
+  // Each snapshot owns its backing store. This excludes paths, queue and process overhead.
+  allocatedByteSize(): number {
+    return this.allocatedBytes;
   }
 }

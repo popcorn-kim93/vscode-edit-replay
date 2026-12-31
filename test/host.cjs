@@ -66,6 +66,31 @@ async function checkWatchList(folder) {
   }
 }
 
+async function checkReplayReuse(folder) {
+  const file = path.join(folder, 'Other/B.txt');
+  const replay = async (text) => {
+    const before = fs.readFileSync(file, 'utf8');
+    fs.appendFileSync(file, text);
+    await expectReplay('B.txt');
+    const doc = active();
+    assert.ok(doc.getText().startsWith(before), 'Replay starts from the full previous edit');
+    return doc;
+  };
+  const first = await replay('1');
+  await expectReplay(undefined);
+  const second = await replay('2');
+  if (!first.isClosed) assert.equal(second.uri.toString(), first.uri.toString(), 'Reuse the retained model');
+  await expectReplay(undefined);
+
+  const interrupted = await replay(' playback in progress '.repeat(4));
+  await command('skipCurrent');
+  await expectReplay(undefined);
+  const next = await replay('3');
+  assert.notEqual(next.uri.toString(), interrupted.uri.toString(), 'Discard a partial frame');
+  await expectReplay(undefined);
+  console.log('Repeated playback: complete model reused, interrupted model skipped');
+}
+
 async function run() {
   const folder = fixture();
   const a = 'Other/Source/Generated/A.txt';
@@ -112,6 +137,7 @@ async function run() {
     assert.ok(!seen.some((name) => name.includes('ignored.txt')));
     assert.equal(fs.readFileSync(path.join(folder, a), 'utf8').split('\n').length, 5);
     await checkWatchList(folder);
+    await checkReplayReuse(folder);
     const result = [vscode.env.appName, vscode.version, ext.packageJSON.version, 'PASS', ...seen].join(' ');
     console.log(result);
     return result;

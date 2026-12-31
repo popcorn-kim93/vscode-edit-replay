@@ -35,7 +35,7 @@ Use the step-over button on the status bar to skip just the current replay. Clos
 
 ### Check which files are watched
 
-Hover over **Edit Replay** in the status bar to see the current file count and limit, compressed snapshot memory, watched folder count and last scan time. The memory figure measures the compressed file contents only. Paths, the replay queue and editor memory are separate.
+Hover over **Edit Replay** in the status bar to see the current file count and limit, watched folder count, last scan time and two snapshot sizes. **Compressed snapshot data** measures the compressed file contents. **Allocated snapshot buffers** measures the storage held by the buffers that contain those bytes. Each snapshot uses a buffer sized to its contents, so the values normally match. Neither includes file paths, the replay queue, editor memory or temporary compression buffers.
 
 Select **Show Watched Files** in the tooltip or run **Edit Replay: Show Watched Files** from the Command Palette. Search for a name like `Camera.cpp` or a path like `Source/Camera.cpp` and press Enter to open it. The list follows the snapshot as files enter or leave it, even when playback is off.
 
@@ -218,7 +218,7 @@ While either filter is on, a replay starts about 2 seconds after the change, so 
 여튼 감사합니다, 재밌게 써 주세요!
 
 - **켜고 끄기**: 상태 표시줄의 **수정 재생** 버튼을 누르거나 `Ctrl+Alt+R`을 누릅니다.
-- **감시 현황**은 상태 표시줄의 **수정 재생**에 마우스를 올리면 볼 수 있습니다. 현재 파일 수와 한도, 감시 폴더 수, 최근 스캔 시간, 압축한 파일 내용의 크기가 표시됩니다. 메모리 수치에는 파일 경로와 재생 대기열, 편집기 자체의 메모리는 포함되지 않습니다.
+- **감시 현황**은 상태 표시줄의 **수정 재생**에 마우스를 올리면 볼 수 있습니다. 현재 파일 수와 한도, 감시 폴더 수, 최근 스캔 시간이 표시됩니다. **스냅샷 압축 데이터**는 압축한 파일 내용의 크기이고 **스냅샷 버퍼 할당량**은 그 내용을 저장하는 버퍼가 확보한 공간의 합계입니다. 압축한 크기에 맞춰 저장하므로 두 값이 같은 것이 정상입니다. 파일 경로, 재생 대기열, 편집기 자체의 메모리, 압축 과정의 임시 버퍼는 포함하지 않습니다.
 - **감시 중인 파일 목록 보기**는 툴팁의 링크나 명령 팔레트에서 열 수 있습니다. 파일 이름이나 경로(`Source/Camera.cpp` 등)로 검색하고 Enter를 누르면 해당 파일이 열립니다. 재생을 꺼도 목록은 갱신됩니다. 제외한 파일과 바이너리 파일, 크기 제한을 넘은 파일, `maxFiles` 한도로 밀려난 파일은 집계와 목록에서 빠집니다.
 - **현재 재생 건너뛰기**는 상태 표시줄에서 재생 표시 옆의 건너뛰기 버튼을 누르거나 재생 탭을 닫으면 됩니다. 대기열에서 재생 중인 항목을 눌러도 됩니다. 대기 파일의 ×는 해당 항목만 뺍니다. 같은 파일의 다음 수정도 대기 중이라면 두 건을 함께 넘길 수 있습니다. 이후에 새로 들어오는 수정은 계속 재생됩니다.
 - **폴더 제외**는 기존 `editReplay.excludeFolders` 목록에 추가하세요. `Generated`는 모든 위치, `Source/Generated`는 감시 폴더 바로 아래의 해당 경로, `./Cache`는 최상위 Cache만 제외합니다. `Plugins/*/Gen`, `**/Vendor`와 역슬래시 경로도 지원합니다. 각 감시 폴더가 기준이며 새 목록으로 교체하면 기본 제외 항목도 바뀝니다.

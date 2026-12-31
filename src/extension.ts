@@ -606,9 +606,11 @@ class Replayer implements vscode.Disposable {
     this.lastScanMs = Date.now() - started;
     this.updateStatus();
     const names = roots.map((r) => r.label).join(', ') || vscode.l10n.t('(none)');
-    const megabytes = (this.cache.byteSize() / (1024 * 1024)).toFixed(1);
     this.log.info(
-      vscode.l10n.t('Watching: {0} / snapshot of {1} files, {2} MB compressed / {3} ms', names, this.cache.size, megabytes, this.lastScanMs),
+      vscode.l10n.t(
+        'Watching: {0} / snapshot of {1} files, {2} compressed, {3} allocated for buffers / {4} ms',
+        names, this.cache.size, snapshotSize(this.cache.byteSize()), snapshotSize(this.cache.allocatedByteSize()), this.lastScanMs,
+      ),
     );
     if (total > this.settings.maxFiles) this.warnLimit(total);
   }
@@ -902,15 +904,28 @@ class Replayer implements vscode.Disposable {
     return { column: target ? target.viewColumn : vscode.ViewColumn.Beside, beside: true };
   }
 
-  private replayUriFor(real: vscode.Uri): vscode.Uri {
+  private replayUriFor(real: vscode.Uri, oldText: string): vscode.Uri {
     const slash = real.path.lastIndexOf('/');
     const path = `${real.path.slice(0, slash + 1)}▶ ${real.path.slice(slash + 1)}`;
+    // VS Code can keep the model alive after its tab closes. Reuse it only
+    // at the exact starting text. A skipped replay may still be mid-frame.
+    const docs = vscode.workspace.textDocuments;
+    for (let i = docs.length - 1; i >= 0; i--) {
+      const doc = docs[i];
+      if (doc.isClosed || doc.uri.scheme !== REPLAY_SCHEME || doc.uri.path !== path) continue;
+      if (this.tabsOf(doc.uri).length === 0 && normalizeEol(doc.getText()) === oldText) return doc.uri;
+      break;
+    }
     return vscode.Uri.from({ scheme: REPLAY_SCHEME, path, query: String(++this.replaySeq) });
   }
 
-  private async closeTabsOf(uri: vscode.Uri): Promise<void> {
+  private tabsOf(uri: vscode.Uri): vscode.Tab[] {
     const target = uri.toString();
-    const tabs = vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === target);
+    return vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === target);
+  }
+
+  private async closeTabsOf(uri: vscode.Uri): Promise<void> {
+    const tabs = this.tabsOf(uri);
     if (tabs.length > 0) await vscode.window.tabGroups.close(tabs, true);
   }
 
@@ -945,7 +960,7 @@ class Replayer implements vscode.Disposable {
       if (e.document.isDirty) token.abort();
       else token.stale = true;
     });
-    const replayUri = this.replayUriFor(item.uri);
+    const replayUri = this.replayUriFor(item.uri, item.oldText);
     const replayKey = replayUri.toString();
     const isReplayTab = (t: vscode.Tab) => t.input instanceof vscode.TabInputText && t.input.uri.toString() === replayKey;
     const tabWatch = vscode.window.tabGroups.onDidChangeTabs((e) => {
@@ -1160,7 +1175,8 @@ class Replayer implements vscode.Disposable {
     tip.appendMarkdown('**').appendText(this.enabled ? vscode.l10n.t('Edit Replay is on') : vscode.l10n.t('Edit Replay is off')).appendMarkdown('**\n\n');
     const lines = [
       vscode.l10n.t('Watched files: {0} / {1}', countLabel(this.cache.size), countLabel(this.settings.maxFiles)),
-      vscode.l10n.t('Compressed snapshot memory: {0}', snapshotSize(this.cache.byteSize())),
+      vscode.l10n.t('Compressed snapshot data: {0}', snapshotSize(this.cache.byteSize())),
+      vscode.l10n.t('Allocated snapshot buffers: {0}', snapshotSize(this.cache.allocatedByteSize())),
       vscode.l10n.t('Watched folders: {0}', countLabel(this.roots.length)),
     ];
     if (this.preloading) lines.push(vscode.l10n.t('Building the file snapshot…'));
